@@ -9,7 +9,9 @@
  */
 
 import type * as analytics from "../analytics.js";
+import type * as http from "../http.js";
 import type * as lib from "../lib.js";
+import type * as stats from "../stats.js";
 
 import type {
   ApiFromModules,
@@ -19,7 +21,9 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   analytics: typeof analytics;
+  http: typeof http;
   lib: typeof lib;
+  stats: typeof stats;
 }>;
 
 /**
