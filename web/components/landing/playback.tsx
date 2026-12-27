@@ -121,7 +121,7 @@ export function Playback() {
           ))}
         </p>
         <p className={done ? 'pb-heard in' : 'pb-heard'}>
-          Plotweaver heard{' '}
+          PlotWeaver heard{' '}
           {languagesOf(example).map((code) => (
             <span key={code} className={`chip ${code}`}>
               {LABELS[code]}

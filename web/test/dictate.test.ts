@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { dictate, NothingHeard } from '@/lib/server/dictate';
-import type { Heard, Plotweaver } from '@/lib/server/plotweaver';
+import type { Heard, PlotWeaver } from '@/lib/server/plotweaver';
 import type { Writer } from '@/lib/server/writer';
 
 const audio = new Uint8Array([1, 2, 3]);
@@ -9,7 +9,7 @@ function fakes(heard: Heard) {
   const plotweaver = {
     listen: vi.fn(async () => heard),
     translate: vi.fn(async (text: string, source: string, target: string) => `[${source}>${target}] ${text}`),
-  } satisfies Plotweaver;
+  } satisfies PlotWeaver;
   const writer = {
     tidy: vi.fn(async (text: string) => `tidy(${text})`),
     english: vi.fn(async (text: string, _l: string[], translation: string | null) => `english(${text}|${translation})`),
@@ -29,7 +29,7 @@ describe('dictate', () => {
     expect(plotweaver.translate).not.toHaveBeenCalled();
   });
 
-  it('writes English with Plotweaver translation as a guide', async () => {
+  it('writes English with PlotWeaver translation as a guide', async () => {
     const { plotweaver, writer } = fakes(mixed);
     const result = await dictate({ audio, writeIn: 'en', words: [] }, plotweaver, writer);
     expect(plotweaver.translate).toHaveBeenCalledWith(mixed.text, 'yo', 'en');
@@ -63,7 +63,7 @@ describe('dictate', () => {
     expect(result.text).toBe('tidy(Mo ti dé)');
   });
 
-  it('skips the guide when the main language is not one Plotweaver translates', async () => {
+  it('skips the guide when the main language is not one PlotWeaver translates', async () => {
     const { plotweaver, writer } = fakes({ text: 'habari', main: 'sw', languages: ['sw', 'en'], seconds: 1 });
     await dictate({ audio, writeIn: 'en', words: [] }, plotweaver, writer);
     expect(plotweaver.translate).not.toHaveBeenCalled();

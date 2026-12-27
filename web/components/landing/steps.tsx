@@ -9,7 +9,7 @@ const STEPS = [
   },
   {
     title: 'Talk the way you talk',
-    body: 'Switch between Pidgin, English and Yorùbá in the middle of a sentence. Plotweaver hears every language.',
+    body: 'Switch between Pidgin, English and Yorùbá in the middle of a sentence. PlotWeaver hears every language.',
   },
   {
     title: "Let go. It's typed.",

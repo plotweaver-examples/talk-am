@@ -8,7 +8,7 @@ const SCREENS = [
   {
     id: 'write',
     label: 'Write',
-    caption: 'Journal entries, drafts, notes and letters, talked out for up to ten minutes at a time and kept on your computer.',
+    caption: 'Journal entries, drafts, notes and letters, talked out for up to twenty minutes at a time and kept on your computer.',
   },
   { id: 'history', label: 'History', caption: 'Every dictation and command, searchable, kept only on your computer.' },
   {
@@ -17,7 +17,7 @@ const SCREENS = [
     caption: 'Drop in a WhatsApp voice note and read it as text. Press Listen to hear it in another language.',
   },
   { id: 'styles', label: 'Styles', caption: 'Casual in chats, polished in email, exact in code editors. Pick your own per app.' },
-  { id: 'settings', label: 'Settings', caption: 'Your Plotweaver key and the model you write with, stored in your keychain.' },
+  { id: 'settings', label: 'Settings', caption: 'Your PlotWeaver key and the model you write with, stored in your keychain.' },
 ];
 
 /** Tabs over real screens of the desktop app. */

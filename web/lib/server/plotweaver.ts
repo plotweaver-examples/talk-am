@@ -19,19 +19,19 @@ export class PlotweaverError extends Error {
 
 export interface Heard {
   text: string;
-  /** The language most of the speech is in, as Plotweaver reports it. */
+  /** The language most of the speech is in, as PlotWeaver reports it. */
   main: string | null;
   /** Every language heard, in the order first heard. More than one means mixed speech. */
   languages: string[];
   seconds: number | null;
 }
 
-export interface Plotweaver {
+export interface PlotWeaver {
   listen(audio: Uint8Array, words: string[]): Promise<Heard>;
   translate(text: string, source: Language, target: Language): Promise<string>;
 }
 
-export function createPlotweaverClient(apiKey: string, fetchFn: typeof fetch = fetch): Plotweaver {
+export function createPlotweaverClient(apiKey: string, fetchFn: typeof fetch = fetch): PlotWeaver {
   const provider = createPlotweaver({ apiKey, fetch: fetchFn });
 
   async function translateChunk(

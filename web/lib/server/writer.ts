@@ -7,7 +7,7 @@ const MAX_OUTPUT_TOKENS = 2000;
 export interface Writer {
   /** Cleans the speech up in the languages it was spoken in. */
   tidy(transcript: string, languages: string[], words: string[]): Promise<string>;
-  /** Writes what the speaker meant in English, using Plotweaver's translation as a guide. */
+  /** Writes what the speaker meant in English, using PlotWeaver's translation as a guide. */
   english(transcript: string, languages: string[], translation: string | null, words: string[]): Promise<string>;
 }
 

@@ -17,7 +17,7 @@ registerProcessor('tap', Tap);
 
 /**
  * Push-to-talk microphone recorder that writes 16 kHz WAV. Browsers record WebM or MP4 by
- * default, which Plotweaver's transcription does not take, so it taps raw samples instead.
+ * default, which PlotWeaver's transcription does not take, so it taps raw samples instead.
  */
 export class Recorder {
   #stream: MediaStream | null = null;

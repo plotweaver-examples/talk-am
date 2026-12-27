@@ -38,7 +38,7 @@ const AUDIENCES: Audience[] = [
     who: 'For journaling, and for letters to parents and grandparents in the language they read.',
     steps: [
       'Open Write and start a journal entry or a letter.',
-      'Talk through your day for as long as you like, up to ten minutes at a time.',
+      'Talk through your day for as long as you like, up to twenty minutes at a time.',
       'Your own words come back with the spelling and tone marks right. Nothing is polished away.',
     ],
     where: 'In Write, as a journal entry',

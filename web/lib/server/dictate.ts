@@ -1,5 +1,5 @@
 import { isLanguage, type Language, type WriteIn } from '@/lib/languages';
-import type { Plotweaver } from './plotweaver';
+import type { PlotWeaver } from './plotweaver';
 import type { Writer } from './writer';
 
 export interface Dictation {
@@ -18,13 +18,13 @@ export class NothingHeard extends Error {
 }
 
 /**
- * Plotweaver hears the speech, mixed languages and all. Claude turns it into clean text.
- * When the reader needs another language, Plotweaver translates: into English as a guide for
+ * PlotWeaver hears the speech, mixed languages and all. Claude turns it into clean text.
+ * When the reader needs another language, PlotWeaver translates: into English as a guide for
  * Claude, and from clean English into the Nigerian language asked for.
  */
 export async function dictate(
   input: { audio: Uint8Array; writeIn: WriteIn; words: string[] },
-  plotweaver: Plotweaver,
+  plotweaver: PlotWeaver,
   writer: Writer,
 ): Promise<Dictation> {
   const heard = await plotweaver.listen(input.audio, input.words);

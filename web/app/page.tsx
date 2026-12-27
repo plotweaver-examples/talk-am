@@ -61,19 +61,19 @@ const PROVIDERS = ['Anthropic', 'OpenAI', 'OpenRouter', 'Google Gemini', 'Groq',
 const FAQ = [
   {
     q: 'Is it really free?',
-    a: 'The app is free and open source under the MIT license. You bring your own Plotweaver key and, if you want the cleanup and command mode, a key for a language model. You pay those providers directly at their prices.',
+    a: 'The app is free and open source under the MIT license. You bring your own PlotWeaver key and, if you want the cleanup and command mode, a key for a language model. You pay those providers directly at their prices.',
   },
   {
     q: 'Where does my voice go?',
-    a: 'Straight from your computer to Plotweaver, which turns it into text. The text then goes to the model provider you chose. Talk Am has no server of its own in between, and your history stays on your computer.',
+    a: 'Straight from your computer to PlotWeaver, which turns it into text. The text then goes to the model provider you chose. Talk Am has no server of its own in between, and your history stays on your computer.',
   },
   {
     q: 'Which API keys do I need?',
-    a: 'A Plotweaver key is the one you must have. For writing, use a key from Anthropic, OpenAI, OpenRouter, Gemini or Groq, run a model on your own computer with Ollama, or skip the model and use Plotweaver on its own.',
+    a: 'A PlotWeaver key is the one you must have. For writing, use a key from Anthropic, OpenAI, OpenRouter, Gemini or Groq, run a model on your own computer with Ollama, or skip the model and use PlotWeaver on its own.',
   },
   {
     q: 'Can I mix languages in one sentence?',
-    a: 'Yes, that is the point. Plotweaver hears English, Nigerian Pidgin, Yorùbá, Hausa and Igbo and reports every language it heard in a recording, so a sentence that switches halfway through still comes out whole.',
+    a: 'Yes, that is the point. PlotWeaver hears English, Nigerian Pidgin, Yorùbá, Hausa and Igbo and reports every language it heard in a recording, so a sentence that switches halfway through still comes out whole.',
   },
   {
     q: 'Which key do I hold?',
@@ -151,7 +151,7 @@ export default function Page() {
 
       <section className="hero" data-section="hero">
         <p className="badge">
-          <span>New</span> Speech AI by Plotweaver
+          <span>New</span> Speech AI by PlotWeaver
         </p>
         <h1>
           Talk{' '}
@@ -220,7 +220,7 @@ export default function Page() {
         <Steps />
         <p className="proof">
           Most dictation tools pick one language per recording. Talk Am sends your voice to{' '}
-          <a href="https://plotweaver.app">Plotweaver</a>, which is built for Nigerian languages and reports every
+          <a href="https://plotweaver.app">PlotWeaver</a>, which is built for Nigerian languages and reports every
           language it heard, then a writing model of your choice tidies it into the message you meant.
         </p>
       </section>
@@ -252,7 +252,7 @@ export default function Page() {
           </p>
         </div>
         <ul>
-          <li className="pw">Plotweaver hears you</li>
+          <li className="pw">PlotWeaver hears you</li>
           {PROVIDERS.map((p) => (
             <li key={p}>{p}</li>
           ))}
@@ -325,7 +325,7 @@ export default function Page() {
             </li>
             <li>Your keys stay on your computer, in your Mac&apos;s Keychain or Windows Credential Manager.</li>
             <li>
-              Your voice goes straight to Plotweaver and the text to the model provider you chose. Talk Am has no server
+              Your voice goes straight to PlotWeaver and the text to the model provider you chose. Talk Am has no server
               in between.
             </li>
           </ul>
@@ -345,7 +345,7 @@ export default function Page() {
       <footer className="foot">
         <p>
           Talk Am is open source under the MIT license. Speech recognition and translation by{' '}
-          <a href="https://plotweaver.app">Plotweaver</a>.
+          <a href="https://plotweaver.app">PlotWeaver</a>.
         </p>
         <a href={GITHUB}>Source on GitHub</a>
       </footer>

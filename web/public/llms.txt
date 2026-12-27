@@ -1,8 +1,8 @@
 # Talk Am
 
-> Talk Am is free, open-source voice typing for Mac, Windows and Chrome that understands the way Nigerians talk. You hold one key in any app, speak in English, Nigerian Pidgin, Yorùbá, Hausa or Igbo, even mixed in one sentence, let go, and clean text appears where your cursor is. Speech recognition and translation are by Plotweaver; a language model of your choice tidies the text. You bring your own keys, so there is no account, no subscription and no Talk Am server in between.
+> Talk Am is free, open-source voice typing for Mac, Windows and Chrome that understands the way Nigerians talk. You hold one key in any app, speak in English, Nigerian Pidgin, Yorùbá, Hausa or Igbo, even mixed in one sentence, let go, and clean text appears where your cursor is. Speech recognition and translation are by PlotWeaver; a language model of your choice tidies the text. You bring your own keys, so there is no account, no subscription and no Talk Am server in between.
 
-Built by Shola Jegede (https://sholajegede.com) on Plotweaver (https://plotweaver.app), the voice AI platform for African languages.
+Built by Shola Jegede (https://sholajegede.com) on PlotWeaver (https://plotweaver.app), the voice AI platform for African languages.
 
 ## Get it
 
@@ -18,10 +18,10 @@ Built by Shola Jegede (https://sholajegede.com) on Plotweaver (https://plotweave
 - Handles code-switching: a sentence that moves between Pidgin, English and Yorùbá comes out whole.
 - Writes the result as you spoke it, or fully in English, Pidgin, Yorùbá, Hausa or Igbo.
 - Command mode edits selected text by voice ("make am formal", "translate to Hausa"). Read aloud speaks selected text in a native voice.
-- Free and MIT licensed. Needs a Plotweaver API key; a model key (Anthropic, OpenAI, OpenRouter, Gemini, Groq or Ollama) is optional.
+- Free and MIT licensed. Needs a PlotWeaver API key; a model key (Anthropic, OpenAI, OpenRouter, Gemini, Groq or Ollama) is optional.
 - Keys stay in the macOS Keychain or Windows Credential Manager. History stays on your computer.
 
 ## Source
 
 - [Code on GitHub](https://github.com/sholajegede/talk-am)
-- [Plotweaver](https://plotweaver.app)
+- [PlotWeaver](https://plotweaver.app)

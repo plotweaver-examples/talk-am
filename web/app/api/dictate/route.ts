@@ -65,7 +65,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!(audio instanceof Blob) || audio.size === 0) return fail(400, 'No recording sent.');
   if (audio.size > MAX_AUDIO_BYTES) {
     await log(request, form, started, { writeIn: asked, outcome: 'too-long' });
-    return fail(413, 'The demo takes up to 30 seconds. The app takes two minutes.');
+    return fail(413, 'The demo takes up to 30 seconds. The app takes twenty minutes.');
   }
 
   const writeIn = writeInRaw;
