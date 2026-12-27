@@ -1,14 +1,16 @@
 //! Talking to the rest of the computer: which app is in front, the selected text, and
 //! typing the result where the cursor is.
 
-use arboard::Clipboard;
+use arboard::{Clipboard, ImageData};
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread::sleep;
 use std::time::Duration;
 use tauri::AppHandle;
 
-const PASTE_SETTLE: Duration = Duration::from_millis(350);
+/// Long enough for a slow app to read the clipboard before it is put back.
+const PASTE_SETTLE: Duration = Duration::from_millis(500);
 const COPY_SETTLE: Duration = Duration::from_millis(180);
 const NOTHING_SELECTED: &str = "\u{2063}talk-am-nothing-selected\u{2063}";
 
@@ -17,11 +19,86 @@ const MODIFIER: Key = Key::Meta;
 #[cfg(not(target_os = "macos"))]
 const MODIFIER: Key = Key::Control;
 
-pub fn front_app() -> Option<String> {
-    active_win_pos_rs::get_active_window()
-        .ok()
-        .map(|w| w.app_name)
-        .filter(|name| !name.is_empty() && name != "Talk Am" && name != "talk-am")
+/// The window in front, to check that text goes back where the person was talking.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrontWindow {
+    id: String,
+    process: u64,
+    app: String,
+}
+
+impl FrontWindow {
+    /// The app's name, or None for Talk Am itself.
+    pub fn app(&self) -> Option<String> {
+        (!self.app.is_empty() && self.app != "Talk Am" && self.app != "talk-am").then(|| self.app.clone())
+    }
+}
+
+pub fn front_window() -> Option<FrontWindow> {
+    active_win_pos_rs::get_active_window().ok().map(|w| FrontWindow { id: w.window_id, process: w.process_id, app: w.app_name })
+}
+
+/// Whether the person is still where they started. When the computer can't say, it is taken as yes.
+pub fn still_in_front(started_in: Option<&FrontWindow>) -> bool {
+    match (started_in, front_window()) {
+        (Some(before), Some(now)) => before.id == now.id && before.process == now.process,
+        _ => true,
+    }
+}
+
+/// What was on the clipboard, so it can go back after Talk Am borrows it.
+enum Borrowed {
+    Files(Vec<PathBuf>),
+    Image(ImageData<'static>),
+    Rich { html: String, text: String },
+    Text(String),
+    Nothing,
+}
+
+impl Borrowed {
+    fn from(clipboard: &mut Clipboard) -> Self {
+        // Copied files also offer their names as text, and copied web pages can offer a picture
+        // as well as words, so the order matters.
+        if let Ok(files) = clipboard.get().file_list() {
+            if !files.is_empty() {
+                return Borrowed::Files(files);
+            }
+        }
+        if let Ok(text) = clipboard.get_text() {
+            return match clipboard.get().html() {
+                Ok(html) if !html.trim().is_empty() => Borrowed::Rich { html, text },
+                _ => Borrowed::Text(text),
+            };
+        }
+        clipboard.get_image().map_or(Borrowed::Nothing, Borrowed::Image)
+    }
+
+    fn put_back(self, clipboard: &mut Clipboard) {
+        let _ = match self {
+            Borrowed::Files(files) => clipboard.set().file_list(&files),
+            Borrowed::Image(image) => clipboard.set_image(image),
+            Borrowed::Rich { html, text } => clipboard.set_html(html, Some(text)),
+            Borrowed::Text(text) => clipboard.set_text(text),
+            Borrowed::Nothing => clipboard.clear(),
+        };
+    }
+}
+
+/// Puts text on the clipboard for a moment, and asks clipboard history apps not to keep it.
+fn lend(clipboard: &mut Clipboard, text: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let set = {
+        use arboard::SetExtApple;
+        clipboard.set().exclude_from_history()
+    };
+    #[cfg(windows)]
+    let set = {
+        use arboard::SetExtWindows;
+        clipboard.set().exclude_from_history().exclude_from_cloud()
+    };
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let set = clipboard.set();
+    set.text(text).map_err(|_| "Could not use the clipboard.".to_string())
 }
 
 /// Presses Cmd or Ctrl with a letter. macOS only lets the main thread look up which key types
@@ -54,31 +131,28 @@ fn press(letter: char) -> Result<(), String> {
 /// back the way it was.
 pub fn selected_text(app: &AppHandle) -> Result<Option<String>, String> {
     let mut clipboard = Clipboard::new().map_err(|_| "Could not open the clipboard.")?;
-    let before = clipboard.get_text().ok();
-    clipboard.set_text(NOTHING_SELECTED).map_err(|_| "Could not use the clipboard.")?;
-    shortcut(app, 'c')?;
-    sleep(COPY_SETTLE);
-    let copied = clipboard.get_text().ok().filter(|t| t != NOTHING_SELECTED && !t.trim().is_empty());
-    match before {
-        Some(text) => {
-            let _ = clipboard.set_text(text);
-        }
-        None => {
-            let _ = clipboard.clear();
-        }
-    }
-    Ok(copied)
+    let before = Borrowed::from(&mut clipboard);
+    lend(&mut clipboard, NOTHING_SELECTED)?;
+    let copied = shortcut(app, 'c').map(|()| {
+        sleep(COPY_SETTLE);
+        clipboard.get_text().ok().filter(|t| t != NOTHING_SELECTED && !t.trim().is_empty())
+    });
+    before.put_back(&mut clipboard);
+    copied
 }
 
-/// Pastes the text where the cursor is and restores whatever text was on the clipboard.
+/// Pastes the text where the cursor is, then puts back whatever was on the clipboard: text,
+/// a picture or files.
 pub fn paste(app: &AppHandle, text: &str) -> Result<(), String> {
     let mut clipboard = Clipboard::new().map_err(|_| "Could not open the clipboard.")?;
-    let before = clipboard.get_text().ok();
-    clipboard.set_text(text).map_err(|_| "Could not use the clipboard.")?;
+    let before = Borrowed::from(&mut clipboard);
+    lend(&mut clipboard, text)?;
+    // If the keys can't be pressed, the text stays on the clipboard for the person to paste.
     shortcut(app, 'v')?;
     sleep(PASTE_SETTLE);
-    if let Some(previous) = before {
-        let _ = clipboard.set_text(previous);
+    // Something copied in the meantime is newer, so it stays.
+    if clipboard.get_text().is_ok_and(|now| now == text) {
+        before.put_back(&mut clipboard);
     }
     Ok(())
 }

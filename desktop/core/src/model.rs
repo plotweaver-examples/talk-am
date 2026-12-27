@@ -2,8 +2,10 @@ use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-/// Enough for ten minutes of speech written out, for the Write space.
+/// Room for one part of a dictation written out. Long speech is written part by part.
 const MAX_TOKENS: u32 = 4000;
+/// A reply that ran out of room has words missing, so it is never used.
+const CUT_OFF: &str = "the reply was too long and got cut off.";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 
 /// A provider the person can bring their own key for.
@@ -28,7 +30,7 @@ pub const PROVIDERS: &[Provider] = &[
     Provider { id: "custom", name: "Other OpenAI-compatible", base_url: "", default_model: None, needs_key: false, key_url: None },
 ];
 
-/// The model that writes. `None` skips the cleanup and pastes what Plotweaver heard.
+/// The model that writes. `None` skips the cleanup and pastes what PlotWeaver heard.
 #[derive(Debug, Clone)]
 pub enum Model {
     None,
@@ -58,6 +60,10 @@ impl Model {
         matches!(self, Model::None)
     }
 
+    pub(crate) fn was_cut_off(error: &Error) -> bool {
+        matches!(error, Error::Service { message, .. } if message == CUT_OFF)
+    }
+
     fn name(&self) -> String {
         match self {
             Model::None => "No model".into(),
@@ -68,8 +74,9 @@ impl Model {
 
     pub async fn complete(&self, system: &str, prompt: &str) -> Result<String> {
         let name = self.name();
-        let fail = |message: String| Error::Model { provider: name.clone(), message };
+        let fail = |message: &str| Error::service(name.clone(), message);
         let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(60))
             .build()
             .map_err(|_| Error::Network(name.clone()))?;
@@ -78,7 +85,7 @@ impl Model {
             Model::None => return Ok(prompt.to_owned()),
             Model::Anthropic { key, model, base_url } => {
                 if model.is_empty() {
-                    return Err(fail("choose a model in Settings".into()));
+                    return Err(fail("choose a model in Settings."));
                 }
                 client
                     .post(format!("{base_url}/messages"))
@@ -93,7 +100,7 @@ impl Model {
             }
             Model::OpenAiCompatible { key, model, base_url, .. } => {
                 if model.is_empty() || base_url.is_empty() {
-                    return Err(fail("choose a model in Settings".into()));
+                    return Err(fail("choose a model in Settings."));
                 }
                 let mut request = client
                     .post(format!("{base_url}/chat/completions"))
@@ -118,9 +125,16 @@ impl Model {
         let status = response.status().as_u16();
         let body = response.text().await.map_err(|_| Error::Network(name.clone()))?;
         if !(200..300).contains(&status) {
-            return Err(fail(Error::from_status(status, &body)));
+            return Err(Error::from_status(&name, status, &body));
         }
-        let value: serde_json::Value = serde_json::from_str(&body).map_err(|_| fail("unexpected reply".into()))?;
+        let value: serde_json::Value = serde_json::from_str(&body).map_err(|_| fail("unexpected reply."))?;
+        let stopped = match self {
+            Model::Anthropic { .. } => value["stop_reason"].as_str(),
+            _ => value.pointer("/choices/0/finish_reason").and_then(|r| r.as_str()),
+        };
+        if matches!(stopped, Some("max_tokens" | "length")) {
+            return Err(fail(CUT_OFF));
+        }
         let text = match self {
             Model::Anthropic { .. } => value["content"]
                 .as_array()
@@ -129,7 +143,7 @@ impl Model {
         };
         text.map(|t| t.trim().to_owned())
             .filter(|t| !t.is_empty())
-            .ok_or_else(|| fail("the model returned nothing".into()))
+            .ok_or_else(|| fail("the model returned nothing."))
     }
 }
 
@@ -150,7 +164,7 @@ pub async fn list_models(provider: &str, key: &str, base_url: &str) -> Result<Ve
     let base = base.trim_end_matches('/');
     let name = preset.map_or(provider, |p| p.name).to_owned();
     if base.is_empty() {
-        return Err(Error::Model { provider: name, message: "add the server address first".into() });
+        return Err(Error::service(name, "add the server address first."));
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
@@ -166,10 +180,10 @@ pub async fn list_models(provider: &str, key: &str, base_url: &str) -> Result<Ve
     let status = response.status().as_u16();
     let body = response.text().await.map_err(|_| Error::Network(name.clone()))?;
     if !(200..300).contains(&status) {
-        return Err(Error::Model { provider: name.clone(), message: Error::from_status(status, &body) });
+        return Err(Error::from_status(&name, status, &body));
     }
     let mut ids: Vec<String> = serde_json::from_str::<ModelList>(&body)
-        .map_err(|_| Error::Model { provider: name, message: "unexpected reply".into() })?
+        .map_err(|_| Error::service(name, "unexpected reply."))?
         .data
         .into_iter()
         .map(|m| m.id.trim_start_matches("models/").to_owned())

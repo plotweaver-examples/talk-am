@@ -1,7 +1,7 @@
-//! Live transcription over Plotweaver's streaming endpoint, so words show up while the
+//! Live transcription over PlotWeaver's streaming endpoint, so words show up while the
 //! person is still talking.
 
-use crate::plotweaver::Plotweaver;
+use crate::plotweaver::{keyterms_to_send, Plotweaver, NAME};
 use crate::{Error, Result, Transcript};
 use futures_util::{SinkExt, StreamExt};
 use std::time::Duration;
@@ -10,7 +10,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
 
-/// 40 ms of 16 kHz 16-bit mono, the frame size Plotweaver's stream expects.
+/// 40 ms of 16 kHz 16-bit mono, the frame size PlotWeaver's stream expects.
 const FRAME_BYTES: usize = 1280;
 /// How long to wait for the last words after the audio ends, when speech was still going on.
 const END_TIMEOUT: Duration = Duration::from_secs(8);
@@ -39,28 +39,33 @@ fn stream_url(base_url: &str) -> String {
     format!("{ws}/transcriptions/stream?sample_rate=16000&encoding=pcm_s16le&endpoint_ms=700&format=smart")
 }
 
-/// Streams 16 kHz 16-bit mono PCM from `audio` to Plotweaver until the sender is dropped,
-/// calls `on_text` as words arrive, and returns the whole transcript.
+/// Streams 16 kHz 16-bit mono PCM from `audio` to PlotWeaver until the sender is dropped,
+/// calls `on_text` as words arrive, and returns the whole transcript. If the stream drops or
+/// the last sentence never arrives, it returns an error rather than a transcript with words
+/// missing, so the caller can transcribe the recording instead.
 pub async fn transcribe_live(
     plotweaver: &Plotweaver,
     keyterms: &[String],
     mut audio: mpsc::Receiver<Vec<u8>>,
     on_text: impl Fn(&LiveText),
 ) -> Result<Transcript> {
-    let network = || Error::Network("Plotweaver".into());
+    let network = || Error::Network(NAME.into());
     let mut request = stream_url(plotweaver.base_url()).into_client_request().map_err(|_| network())?;
     request
         .headers_mut()
         .insert("X-API-Key", HeaderValue::from_str(plotweaver.key()).map_err(|_| Error::NoPlotweaverKey)?);
+    let connecting = tokio::time::Instant::now();
     let (socket, _) = tokio_tungstenite::connect_async(request).await.map_err(|error| match error {
         tokio_tungstenite::tungstenite::Error::Http(response) => {
-            Error::Plotweaver(Error::from_status(response.status().as_u16(), ""))
+            Error::from_status(NAME, response.status().as_u16(), "")
         }
         _ => network(),
     })?;
+    // On a slow connection the last words take longer to come back.
+    let grace = END_GRACE + connecting.elapsed().min(END_TIMEOUT);
     let (mut sink, mut stream) = socket.split();
 
-    let terms: Vec<&String> = keyterms.iter().filter(|t| !t.trim().is_empty()).take(20).collect();
+    let terms = keyterms_to_send(keyterms);
     if !terms.is_empty() {
         let configure = serde_json::json!({ "event": "configure", "keyterms": terms, "format": "smart" });
         sink.send(Message::Text(configure.to_string().into())).await.map_err(|_| network())?;
@@ -98,11 +103,16 @@ pub async fn transcribe_live(
                     }
                     let end = serde_json::json!({ "event": "end" }).to_string();
                     sink.send(Message::Text(end.into())).await.map_err(|_| network())?;
-                    deadline = Some(tokio::time::Instant::now() + if speaking { END_TIMEOUT } else { END_GRACE });
+                    deadline = Some(tokio::time::Instant::now() + if speaking { END_TIMEOUT.max(grace) } else { grace });
                 }
             },
             message = stream.next() => {
-                let Some(Ok(message)) = message else { break };
+                let message = match message {
+                    Some(Ok(message)) => message,
+                    // Closing after the audio ended is normal. Closing before means words are missing.
+                    _ if audio_open || speaking => return Err(network()),
+                    _ => break,
+                };
                 let Message::Text(body) = message else { continue };
                 let Ok(event) = serde_json::from_str::<serde_json::Value>(&body) else { continue };
                 match event["event"].as_str() {
@@ -130,28 +140,29 @@ pub async fn transcribe_live(
                         text = LiveText { finished: finals.join(" "), partial: String::new() };
                         on_text(&text);
                         if !audio_open {
-                            deadline = Some(tokio::time::Instant::now() + END_GRACE);
+                            deadline = Some(tokio::time::Instant::now() + grace);
                         }
                     }
                     Some("error") => {
                         let message = event["message"].as_str().unwrap_or("the live stream stopped").to_owned();
-                        return Err(Error::Plotweaver(message));
+                        return Err(Error::service(NAME, message));
                     }
                     _ => {}
                 }
             }
-            _ = wait => break,
+            // The last sentence never came back whole, so the recording is the safer source.
+            _ = wait => {
+                if speaking {
+                    return Err(network());
+                }
+                break
+            }
         }
     }
     let _ = sink.close().await;
 
-    // A last sentence the stream never finalised still counts.
-    let mut words = finals;
-    if !text.partial.is_empty() {
-        words.push(text.partial);
-    }
     let main = languages.first().cloned();
-    Ok(Transcript { text: words.join(" ").trim().to_owned(), main, languages })
+    Ok(Transcript { text: finals.join(" ").trim().to_owned(), main, languages })
 }
 
 #[cfg(test)]

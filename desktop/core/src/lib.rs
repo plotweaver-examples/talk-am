@@ -1,8 +1,8 @@
 //! The Talk Am dictation engine.
 //!
-//! Plotweaver hears the speech, with English, Pidgin, Yorùbá, Hausa and Igbo mixed in one
+//! PlotWeaver hears the speech, with English, Pidgin, Yorùbá, Hausa and Igbo mixed in one
 //! sentence. A language model of the user's choice turns it into the text they meant to
-//! write, and Plotweaver translates when they want it in another Nigerian language.
+//! write, and PlotWeaver translates when they want it in another Nigerian language.
 
 mod error;
 mod languages;
@@ -15,6 +15,7 @@ mod snippets;
 mod speech;
 mod styles;
 mod wav;
+mod words;
 
 pub use error::Error;
 pub use languages::{Language, WriteIn};
@@ -25,6 +26,6 @@ pub use plotweaver::{Plotweaver, Transcript};
 pub use speech::{guess_language, read_aloud, READ_LIMIT};
 pub use snippets::{match_snippet, Snippet};
 pub use styles::{style_for_app, AppStyle, Style};
-pub use wav::{encode_wav, resample_to_16k, SAMPLE_RATE};
+pub use wav::{encode_wav, pcm_bytes, pcm_samples, split_at_pauses, Resampler, SAMPLE_RATE};
 
 pub type Result<T> = std::result::Result<T, Error>;

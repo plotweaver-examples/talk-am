@@ -1,5 +1,5 @@
 use crate::documents::{DocKind, Document, WriteTarget};
-use crate::history::{count_words, now_ms, Entry, Kind, Stats};
+use crate::history::{count_words, now_ms, Entry, Kind, Progress, Stats};
 use crate::secrets;
 use crate::settings::Settings;
 use crate::state::AppState;
@@ -50,6 +50,7 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings)
     if previous.dictate_shortcut != settings.dictate_shortcut
         || previous.command_shortcut != settings.command_shortcut
         || previous.read_shortcut != settings.read_shortcut
+        || previous.paste_shortcut != settings.paste_shortcut
     {
         if let Err(message) = shortcuts::register(&app) {
             state.save_settings(previous)?;
@@ -96,13 +97,39 @@ pub fn stats(state: State<AppState>) -> Stats {
 
 #[tauri::command]
 pub fn delete_entry(state: State<AppState>, id: u64) {
-    state.history.lock().unwrap().delete(id);
+    if let Some(recording) = state.history.lock().unwrap().delete(id) {
+        state.recordings.delete(recording);
+    }
     state.save_history();
+}
+
+/// Writes a saved recording that never became text, or writes a kept one again.
+#[tauri::command]
+pub async fn retry_entry(app: AppHandle, id: u64) -> Result<Entry, String> {
+    flow::rewrite(&app, id).await
+}
+
+#[tauri::command]
+pub fn play_recording(app: AppHandle, state: State<AppState>, id: u64) -> Result<(), String> {
+    let entry = state.history.lock().unwrap().get(id).ok_or("This recording was deleted.")?;
+    flow::play_recording(&app, entry.recording.ok_or("There is no recording to play.")?)
+}
+
+/// Recordings Talk Am never finished, because it closed or the power went.
+#[tauri::command]
+pub fn unfinished(state: State<AppState>) -> Vec<Entry> {
+    state.history.lock().unwrap().entries.iter().filter(|e| e.progress == Progress::Unfinished).cloned().collect()
+}
+
+#[tauri::command]
+pub async fn microphones() -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(crate::audio::microphones).await.unwrap_or_default()
 }
 
 #[tauri::command]
 pub fn clear_history(state: State<AppState>) {
-    state.history.lock().unwrap().clear();
+    let recordings = state.history.lock().unwrap().clear();
+    recordings.into_iter().for_each(|id| state.recordings.delete(id));
     state.save_history();
 }
 
@@ -137,7 +164,7 @@ pub fn overlay_ready(app: AppHandle) -> bool {
     app.get_webview_window("overlay").is_some()
 }
 
-/// Plotweaver takes files up to 25 MB.
+/// PlotWeaver takes files up to 25 MB.
 const MAX_NOTE_BYTES: u64 = 25 * 1024 * 1024;
 
 /// Turns a voice note, such as one saved from WhatsApp, into text in the chosen language.
@@ -164,7 +191,7 @@ pub async fn transcribe_note(app: AppHandle, path: String) -> Result<Entry, Stri
         return Err("No speech found in that file.".into());
     }
     let input = DictationInput {
-        wav: Vec::new(),
+        audio: Vec::new(),
         heard: Some(heard),
         write_in: settings.write_in,
         words: settings.words.clone(),
@@ -175,7 +202,6 @@ pub async fn transcribe_note(app: AppHandle, path: String) -> Result<Entry, Stri
     Ok(crate::flow::save(
         &app,
         Entry {
-            id: 0,
             at: now_ms(),
             kind: Kind::VoiceNote,
             words: count_words(&result.text),
@@ -183,7 +209,7 @@ pub async fn transcribe_note(app: AppHandle, path: String) -> Result<Entry, Stri
             heard: result.heard,
             languages: result.languages,
             app: Some(name),
-            seconds: 0.0,
+            ..Entry::default()
         },
     ))
 }

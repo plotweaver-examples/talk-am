@@ -21,7 +21,7 @@ pub fn guess_language(text: &str) -> Language {
     }
 }
 
-/// Reads text aloud in a language, translating it with Plotweaver first when it is written in
+/// Reads text aloud in a language, translating it with PlotWeaver first when it is written in
 /// another one. Hands over one WAV clip per sentence group as soon as each is ready, so
 /// playback starts before the whole text is voiced.
 pub async fn read_aloud(

@@ -4199,7 +4199,7 @@ dependencies = [
 
 [[package]]
 name = "talk-am"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "active-win-pos-rs",
  "arboard",
@@ -4226,7 +4226,7 @@ dependencies = [
 
 [[package]]
 name = "talkam-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures-util",
  "reqwest 0.12.28",

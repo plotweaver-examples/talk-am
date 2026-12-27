@@ -51,9 +51,13 @@ export interface Settings {
   dictateShortcut: string;
   commandShortcut: string;
   readShortcut: string;
+  pasteShortcut: string;
   readIn: Language;
   liveWords: boolean;
   sounds: boolean;
+  /** Microphones in the order to use them. Empty means the computer's default. */
+  microphones: string[];
+  keepRecordings: boolean;
 }
 
 export interface Provider {
@@ -88,6 +92,10 @@ export interface Entry {
   app: string | null;
   words: number;
   seconds: number;
+  /** Anything but "done" has a recording and no text yet. */
+  progress: 'done' | 'waiting' | 'failed' | 'unfinished' | 'cancelled';
+  problem: string | null;
+  recording: number | null;
 }
 
 export interface Stats {
@@ -115,13 +123,15 @@ export type WriteStatus = 'idle' | 'listening' | 'writing' | 'error';
 
 /** What one dictation does to a document. */
 export interface DocChange {
+  /** The document it was spoken into. */
+  id: number;
   title: string | null;
   insert: string;
   replace: { find: string; with: string }[];
 }
 
 export interface Status {
-  state: 'idle' | 'listening' | 'writing' | 'reading' | 'error';
+  state: 'idle' | 'listening' | 'writing' | 'reading' | 'notice' | 'error';
   mode: 'dictate' | 'command' | 'read';
   handsFree: boolean;
   message: string | null;
@@ -135,6 +145,10 @@ export const api = {
   history: (query: string) => invoke<Entry[]>('history', { query }),
   stats: () => invoke<Stats>('stats'),
   deleteEntry: (id: number) => invoke<void>('delete_entry', { id }),
+  retryEntry: (id: number) => invoke<Entry>('retry_entry', { id }),
+  playRecording: (id: number) => invoke<void>('play_recording', { id }),
+  unfinished: () => invoke<Entry[]>('unfinished'),
+  microphones: () => invoke<string[]>('microphones'),
   clearHistory: () => invoke<void>('clear_history'),
   copy: (text: string) => invoke<void>('copy_text', { text }),
   askPermission: (which: 'typing' | 'microphone' | 'keyboard') => invoke<void>('ask_permission', { which }),

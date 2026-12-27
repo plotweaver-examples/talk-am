@@ -19,7 +19,7 @@ export function Dictionary() {
   return (
     <div className="narrow">
       <PageHead title="Dictionary">
-        Names, places, brands and words Talk Am should always spell your way. Plotweaver listens out for them, and the
+        Names, places, brands and words Talk Am should always spell your way. PlotWeaver listens out for them, and the
         writing keeps your spelling.
       </PageHead>
       <form

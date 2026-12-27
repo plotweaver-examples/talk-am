@@ -176,6 +176,7 @@ function Editor({ initial, onClose }: { initial: Doc; onClose: () => void }) {
       }),
       listen<DocChange>('write-change', ({ payload }) => {
         const current = latest.current;
+        if (payload.id !== current.id) return;
         let body = current.body;
         const [from, to] = caret.current;
         let at = from;

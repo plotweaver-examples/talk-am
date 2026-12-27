@@ -5,6 +5,7 @@ mod flow;
 mod history;
 mod holdkey;
 mod player;
+mod recordings;
 mod secrets;
 mod settings;
 mod shortcuts;
@@ -38,6 +39,7 @@ pub fn run() {
             tray::create(app.handle())?;
             let shortcut_failed = shortcuts::register(app.handle()).is_err();
             holdkey::start(app.handle(), app.state::<AppState>().settings().hold_key);
+            flow::write_waiting(app.handle().clone());
             if shortcut_failed || !app.state::<AppState>().settings().onboarded {
                 window::show_main(app.handle());
             }
@@ -66,6 +68,10 @@ pub fn run() {
             commands::history,
             commands::stats,
             commands::delete_entry,
+            commands::retry_entry,
+            commands::play_recording,
+            commands::unfinished,
+            commands::microphones,
             commands::clear_history,
             commands::copy_text,
             commands::ask_permission,

@@ -27,6 +27,7 @@ function Overlay() {
   const [status, setStatus] = useState<Status | null>(null);
   const [levels, setLevels] = useState<number[]>(() => Array(BARS).fill(0));
   const [live, setLive] = useState('');
+  const [warning, setWarning] = useState<string | null>(null);
   const sounds = useRef(true);
   const audio = useRef<AudioContext | null>(null);
   const previous = useRef<Status['state']>('idle');
@@ -57,6 +58,7 @@ function Overlay() {
       }),
       listen<number>('level', ({ payload }) => setLevels((current) => [...current.slice(1), payload])),
       listen<string>('live', ({ payload }) => setLive(payload)),
+      listen<string | null>('warning', ({ payload }) => setWarning(payload)),
       listen('settings', () => void loadSettings()),
     ];
     return () => stops.forEach((stop) => void stop.then((s) => s()));
@@ -68,6 +70,11 @@ function Overlay() {
 
   return (
     <>
+      {warning && status.state === 'listening' && (
+        <p className="warning" role="alert">
+          {warning}
+        </p>
+      )}
       {showLive && (
         <p className="live" lang="yo">
           {live}
@@ -89,6 +96,7 @@ function Overlay() {
           <>
             <span className="spinner" aria-hidden />
             <span className="label">{command ? 'Working on it' : 'Writing'}</span>
+            <kbd>Esc</kbd>
           </>
         )}
         {status.state === 'reading' && (
@@ -101,7 +109,11 @@ function Overlay() {
             <span className="label">Reading in {status.message}</span>
           </>
         )}
-        {status.state === 'error' && <span className="message">{status.message}</span>}
+        {(status.state === 'error' || status.state === 'notice') && (
+          <span className="message" role="alert">
+            {status.message}
+          </span>
+        )}
       </div>
     </>
   );

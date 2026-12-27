@@ -6,9 +6,10 @@ const MAX_ENTRIES: usize = 2000;
 const TYPING_WPM: f64 = 40.0;
 const DAY_MS: u64 = 86_400_000;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
+    #[default]
     Dictation,
     Command,
     Snippet,
@@ -16,7 +17,23 @@ pub enum Kind {
     VoiceNote,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// How far a dictation got. Anything but `Done` still has its recording, and no text yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Progress {
+    #[default]
+    Done,
+    /// Will be written by itself, once the internet or the service is back.
+    Waiting,
+    /// Needs the person to fix something, then retry.
+    Failed,
+    /// Talk Am closed, or the power went, before it was written.
+    Unfinished,
+    /// The person pressed Esc.
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub id: u64,
@@ -28,6 +45,14 @@ pub struct Entry {
     pub app: Option<String>,
     pub words: usize,
     pub seconds: f64,
+    #[serde(default)]
+    pub progress: Progress,
+    /// Why it was not written.
+    #[serde(default)]
+    pub problem: Option<String>,
+    /// The recording on disk, while there is one.
+    #[serde(default)]
+    pub recording: Option<u64>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -66,17 +91,47 @@ pub fn count_words(text: &str) -> usize {
 }
 
 impl History {
-    pub fn add(&mut self, mut entry: Entry) -> Entry {
-        entry.id = self.entries.first().map_or(1, |e| e.id + 1);
-        // Voice notes are other people's words, so they don't count as words you dictated.
-        if entry.kind != Kind::VoiceNote {
+    /// Adds an entry at the top. Also returns the recordings of entries that fell off the end.
+    pub fn add(&mut self, mut entry: Entry) -> (Entry, Vec<u64>) {
+        entry.id = self.entries.iter().map(|e| e.id).max().unwrap_or(0) + 1;
+        self.count(&entry);
+        self.entries.insert(0, entry.clone());
+        let dropped = self.entries.split_off(self.entries.len().min(MAX_ENTRIES));
+        (entry, dropped.into_iter().filter_map(|e| e.recording).collect())
+    }
+
+    /// Voice notes are other people's words, so they don't count as words you dictated.
+    fn count(&mut self, entry: &Entry) {
+        if entry.kind != Kind::VoiceNote && entry.progress == Progress::Done {
             self.totals.words += entry.words as u64;
             self.totals.dictations += 1;
             self.totals.seconds += entry.seconds;
         }
-        self.entries.insert(0, entry.clone());
-        self.entries.truncate(MAX_ENTRIES);
-        entry
+    }
+
+    /// Replaces an entry, as when a recording is written after all. It counts from then on.
+    pub fn update(&mut self, entry: &Entry) {
+        let Some(index) = self.entries.iter().position(|e| e.id == entry.id) else { return };
+        if self.entries[index].progress != Progress::Done {
+            self.count(entry);
+        }
+        self.entries[index] = entry.clone();
+    }
+
+    pub fn get(&self, id: u64) -> Option<Entry> {
+        self.entries.iter().find(|e| e.id == id).cloned()
+    }
+
+    pub fn waiting(&self) -> Vec<u64> {
+        self.entries.iter().rev().filter(|e| e.progress == Progress::Waiting).map(|e| e.id).collect()
+    }
+
+    /// The newest text there is, for pasting it again.
+    pub fn last_text(&self) -> Option<String> {
+        self.entries
+            .iter()
+            .find(|e| e.progress == Progress::Done && e.kind != Kind::VoiceNote && !e.text.is_empty())
+            .map(|e| e.text.clone())
     }
 
     pub fn search(&self, query: &str) -> Vec<Entry> {
@@ -94,20 +149,23 @@ impl History {
             .collect()
     }
 
-    pub fn delete(&mut self, id: u64) {
-        self.entries.retain(|e| e.id != id);
+    /// Removes an entry and returns its recording, to delete too.
+    pub fn delete(&mut self, id: u64) -> Option<u64> {
+        let index = self.entries.iter().position(|e| e.id == id)?;
+        self.entries.remove(index).recording
     }
 
-    /// Clears the list. The lifetime totals stay, so the stats keep counting.
-    pub fn clear(&mut self) {
-        self.entries.clear();
+    /// Clears the list and returns its recordings, to delete too. The lifetime totals stay, so
+    /// the stats keep counting.
+    pub fn clear(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.entries).into_iter().filter_map(|e| e.recording).collect()
     }
 
     pub fn stats(&self, now: u64) -> Stats {
         let today = now / DAY_MS;
         let mut days = vec![0u64; 14];
         let mut languages: Vec<(String, u64)> = Vec::new();
-        for entry in self.entries.iter().filter(|e| e.kind != Kind::VoiceNote) {
+        for entry in self.entries.iter().filter(|e| e.kind != Kind::VoiceNote && e.progress == Progress::Done) {
             let age = today.saturating_sub(entry.at / DAY_MS);
             if age < 14 {
                 days[13 - age as usize] += entry.words as u64;
@@ -148,6 +206,7 @@ mod tests {
             app: Some("Slack".into()),
             words: count_words(text),
             seconds,
+            ..Entry::default()
         }
     }
 
@@ -193,5 +252,35 @@ mod tests {
         assert_eq!(history.search("INVOICE").len(), 1);
         assert_eq!(history.search("slack").len(), 1);
         assert!(history.search("payroll").is_empty());
+    }
+
+    #[test]
+    fn a_saved_recording_counts_once_it_is_written() {
+        let mut history = History::default();
+        let mut saved = entry(0, "", 5.0);
+        saved.progress = Progress::Waiting;
+        saved.recording = Some(9);
+        let (mut saved, _) = history.add(saved);
+        assert_eq!(history.stats(0).dictations, 0);
+        assert_eq!(history.waiting(), vec![saved.id]);
+        assert_eq!(history.last_text(), None);
+
+        saved.text = "I don reach".into();
+        saved.words = 3;
+        saved.progress = Progress::Done;
+        history.update(&saved);
+        history.update(&saved);
+        assert_eq!(history.stats(0).words, 3);
+        assert_eq!(history.stats(0).dictations, 1);
+        assert_eq!(history.last_text().as_deref(), Some("I don reach"));
+        assert_eq!(history.delete(saved.id), Some(9));
+    }
+
+    #[test]
+    fn reads_history_from_older_versions() {
+        let old = r#"{"entries":[{"id":1,"at":5,"kind":"dictation","text":"hi","heard":"hi","languages":["en"],"app":null,"words":1,"seconds":2.0}],"totals":{"words":1,"dictations":1,"seconds":2.0}}"#;
+        let history: History = serde_json::from_str(old).unwrap();
+        assert_eq!(history.entries[0].progress, Progress::Done);
+        assert_eq!(history.entries[0].recording, None);
     }
 }

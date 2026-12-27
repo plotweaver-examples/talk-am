@@ -1,4 +1,4 @@
-//! Hold one key to talk, the way Wispr Flow uses Fn. Global shortcuts need a modifier and a
+//! Hold one key to talk. Global shortcuts need a modifier and a
 //! key, so a single key is read from the keyboard directly: an event tap on macOS and a
 //! low-level keyboard hook on Windows.
 
@@ -9,6 +9,7 @@ use crate::state::Mode;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,14 +68,26 @@ pub enum Press {
 pub enum Action {
     Start,
     Stop,
-    /// Another key was pressed while holding, so the person meant a key combination, not talking.
+    /// Another key was pressed right after, so the person meant a key combination, not talking.
     Cancel,
+    /// Esc was pressed, at any time.
+    Dismiss,
 }
+
+/// A key combination is pressed quickly. After this long the person is talking, and brushing
+/// another key must not throw their words away.
+const COMBINATION: Duration = Duration::from_millis(1000);
+
+#[cfg(target_os = "macos")]
+const ESC: u32 = 53;
+#[cfg(not(target_os = "macos"))]
+const ESC: u32 = 0x1B;
 
 /// Turns raw key presses into hold-to-talk actions for one key.
 #[derive(Default)]
 pub struct Tracker {
-    held: bool,
+    /// When the key went down, while it is held.
+    held: Option<Instant>,
     combined: bool,
 }
 
@@ -82,18 +95,22 @@ impl Tracker {
     pub fn on(&mut self, key: u32, press: Press) -> Option<Action> {
         match press {
             Press::Down(k) if k == key => {
-                if self.held {
+                if self.held.is_some() {
                     return None;
                 }
-                self.held = true;
+                self.held = Some(Instant::now());
                 self.combined = false;
                 Some(Action::Start)
             }
-            Press::Up(k) if k == key && self.held => {
-                self.held = false;
+            Press::Up(k) if k == key && self.held.is_some() => {
+                self.held = None;
                 (!self.combined).then_some(Action::Stop)
             }
-            Press::Down(_) if self.held && !self.combined => {
+            Press::Down(ESC) if self.held.is_some() && !self.combined => {
+                self.combined = true;
+                Some(Action::Dismiss)
+            }
+            Press::Down(_) if !self.combined && self.held.is_some_and(|at| at.elapsed() < COMBINATION) => {
                 self.combined = true;
                 Some(Action::Cancel)
             }
@@ -104,7 +121,7 @@ impl Tracker {
 
 static CHOSEN: AtomicU8 = AtomicU8::new(HoldKey::Off as u8);
 static APP: OnceLock<AppHandle> = OnceLock::new();
-static TRACKER: Mutex<Tracker> = Mutex::new(Tracker { held: false, combined: false });
+static TRACKER: Mutex<Tracker> = Mutex::new(Tracker { held: None, combined: false });
 
 pub fn set(key: HoldKey) {
     CHOSEN.store(key.id(), Ordering::Relaxed);
@@ -125,6 +142,7 @@ fn handle(code: Option<u32>, press: Press) {
         Action::Start => flow::pressed(&handle, Mode::Dictate),
         Action::Stop => flow::released(&handle, Mode::Dictate),
         Action::Cancel => flow::cancel(&handle),
+        Action::Dismiss => flow::dismiss(&handle),
     });
 }
 
@@ -315,6 +333,24 @@ mod tests {
         assert_eq!(t.on(KEY, Press::Down(124)), None);
         assert_eq!(t.on(KEY, Press::Up(KEY)), None);
         assert_eq!(t.on(KEY, Press::Down(KEY)), Some(Action::Start));
+    }
+
+    #[test]
+    fn brushing_a_key_while_talking_keeps_the_recording() {
+        let mut t = Tracker::default();
+        t.on(KEY, Press::Down(KEY));
+        t.held = Instant::now().checked_sub(COMBINATION);
+        assert_eq!(t.on(KEY, Press::Down(123)), None);
+        assert_eq!(t.on(KEY, Press::Up(KEY)), Some(Action::Stop));
+    }
+
+    #[test]
+    fn esc_cancels_however_long_it_was_held() {
+        let mut t = Tracker::default();
+        t.on(KEY, Press::Down(KEY));
+        t.held = Instant::now().checked_sub(COMBINATION * 5);
+        assert_eq!(t.on(KEY, Press::Down(ESC)), Some(Action::Dismiss));
+        assert_eq!(t.on(KEY, Press::Up(KEY)), None);
     }
 
     #[test]

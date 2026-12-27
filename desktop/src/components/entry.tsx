@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { api, langOf, languageList, type Entry } from '../api';
-import { toggleReading, useReading } from '../reading';
+import { api, errorText, langOf, languageList, type Entry } from '../api';
+import { togglePlaying, toggleReading, useReading } from '../reading';
 
 const KIND: Record<Entry['kind'], string | null> = {
   dictation: null,
@@ -13,7 +13,72 @@ function time(at: number): string {
   return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-export function EntryCard({ entry, onDelete }: { entry: Entry; onDelete?: (id: number) => void }) {
+function length(seconds: number): string {
+  const whole = Math.max(1, Math.round(seconds));
+  return whole < 60 ? `${whole} second${whole === 1 ? '' : 's'}` : `${Math.floor(whole / 60)} min ${whole % 60} s`;
+}
+
+const STATE: Record<Exclude<Entry['progress'], 'done'>, string> = {
+  waiting: 'Waiting to be written',
+  failed: 'Not written yet',
+  unfinished: 'Not finished',
+  cancelled: 'Cancelled',
+};
+
+export function EntryCard(props: { entry: Entry; onDelete?: (id: number) => void }) {
+  return props.entry.progress === 'done' ? <Written {...props} /> : <Recorded {...props} />;
+}
+
+/** A recording that has no text yet: hear it, write it or delete it. */
+function Recorded({ entry, onDelete }: { entry: Entry; onDelete?: (id: number) => void }) {
+  const [writing, setWriting] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const { playing } = useReading();
+  const playId = `recording-${entry.id}`;
+
+  const retry = async () => {
+    setWriting(true);
+    setProblem(null);
+    try {
+      await api.retryEntry(entry.id);
+    } catch (e) {
+      setProblem(errorText(e));
+    }
+    setWriting(false);
+  };
+
+  return (
+    <article className="entry saved">
+      <div className="entry-meta">
+        <span>{time(entry.at)}</span>
+        {entry.app && <span>{`in ${entry.app}`}</span>}
+        <span className="tag attention">{STATE[entry.progress as keyof typeof STATE]}</span>
+      </div>
+      <p className="entry-text">Your recording is saved: {length(entry.seconds)}.</p>
+      <p className="entry-problem">
+        {problem ?? entry.problem}
+        {entry.progress === 'waiting' && ' Talk Am will write it by itself when it can.'}
+      </p>
+      <div className="entry-foot">
+        <button className="button" onClick={() => void retry()} disabled={writing}>
+          {writing ? 'Writing…' : entry.progress === 'unfinished' ? 'Finish this one' : 'Retry'}
+        </button>
+        <span className="entry-actions">
+          <button className="text-button" onClick={() => void togglePlaying(playId, entry.id)}>
+            {playing === playId ? 'Stop' : 'Play'}
+          </button>
+          {onDelete && (
+            <button className="text-button danger" onClick={() => onDelete(entry.id)}>
+              Delete
+            </button>
+          )}
+        </span>
+      </div>
+    </article>
+  );
+}
+
+function Written({ entry, onDelete }: { entry: Entry; onDelete?: (id: number) => void }) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
   const { playing } = useReading();
@@ -49,6 +114,11 @@ export function EntryCard({ entry, onDelete }: { entry: Entry; onDelete?: (id: n
           >
             {copied ? 'Copied' : 'Copy'}
           </button>
+          {entry.recording !== null && (
+            <button className="text-button" onClick={() => void togglePlaying(`recording-${entry.id}`, entry.id)}>
+              {playing === `recording-${entry.id}` ? 'Stop' : 'Play recording'}
+            </button>
+          )}
           {onDelete && (
             <button className="text-button danger" onClick={() => onDelete(entry.id)}>
               Delete

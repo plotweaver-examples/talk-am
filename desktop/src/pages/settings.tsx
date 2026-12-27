@@ -5,7 +5,8 @@ import { api, errorText, HOLD_KEYS, LANGUAGES, WRITE_IN } from '../api';
 import { KeyField } from '../components/key-field';
 import { ModelSettings } from '../components/model-settings';
 import { ShortcutField } from '../components/shortcut-field';
-import { PageHead, Row, Toggle } from '../components/ui';
+import { MicrophoneSettings } from '../components/microphones';
+import { Keycaps, PageHead, Row, Toggle } from '../components/ui';
 import { useApp } from '../context';
 
 export function SettingsPage() {
@@ -20,7 +21,7 @@ export function SettingsPage() {
       .catch(() => undefined);
   }, []);
 
-  const shortcut = (field: 'dictateShortcut' | 'commandShortcut' | 'readShortcut') => async (value: string) => {
+  const shortcut = (field: 'dictateShortcut' | 'commandShortcut' | 'readShortcut' | 'pasteShortcut') => async (value: string) => {
     setShortcutError(null);
     try {
       await save({ [field]: value });
@@ -37,7 +38,7 @@ export function SettingsPage() {
       </PageHead>
 
       <section className="group">
-        <h2>Plotweaver</h2>
+        <h2>PlotWeaver</h2>
         <p className="row-detail">
           Hears English, Pidgin, Yorùbá, Hausa and Igbo, even mixed in one sentence, and translates between them.{' '}
           <button className="text-button" onClick={() => void openUrl('https://plotweaver.app')}>
@@ -46,7 +47,7 @@ export function SettingsPage() {
         </p>
         <KeyField
           saved={view.hasPlotweaverKey}
-          placeholder="Paste your Plotweaver key"
+          placeholder="Paste your PlotWeaver key"
           onSave={(value) => setKey('plotweaver', value)}
         />
       </section>
@@ -93,7 +94,7 @@ export function SettingsPage() {
           ))}
         </div>
         <p className="row-detail">
-          Plotweaver translates the selected text into this language first when it is written in another one, then reads
+          PlotWeaver translates the selected text into this language first when it is written in another one, then reads
           it in a native voice.
         </p>
       </section>
@@ -139,8 +140,16 @@ export function SettingsPage() {
         <Row title="Read aloud" detail="Select text and press it once to hear it. Press again to stop.">
           <ShortcutField value={settings.readShortcut} platform={platform} onChange={shortcut('readShortcut')} />
         </Row>
+        <Row title="Paste last again" detail="Pastes your last text wherever the cursor is.">
+          <ShortcutField value={settings.pasteShortcut} platform={platform} onChange={shortcut('pasteShortcut')} />
+        </Row>
+        <Row title="Cancel" detail="Stops listening or writing, and types nothing.">
+          <Keycaps shortcut="Esc" platform={platform} />
+        </Row>
         {shortcutError && <p className="field-error">{shortcutError}</p>}
       </section>
+
+      <MicrophoneSettings />
 
       <section className="group">
         <h2>General</h2>
@@ -153,6 +162,16 @@ export function SettingsPage() {
         </Row>
         <Row title="Sounds" detail="A soft click when listening starts and stops.">
           <Toggle checked={settings.sounds} onChange={(value) => void save({ sounds: value })} label="Sounds" />
+        </Row>
+        <Row
+          title="Keep recordings"
+          detail="Keeps each recording on this computer for 14 days, so you can play it back in History. Off, a recording is deleted as soon as its text is written."
+        >
+          <Toggle
+            checked={settings.keepRecordings}
+            onChange={(value) => void save({ keepRecordings: value })}
+            label="Keep recordings"
+          />
         </Row>
         <Row title="Open at login" detail="Start Talk Am when you sign in.">
           <Toggle
@@ -177,11 +196,6 @@ export function SettingsPage() {
             )}
           </Row>
         )}
-        <Row title="Microphone" detail="Talk Am only listens while you hold or tap your shortcut.">
-          <button className="button ghost" onClick={() => void api.askPermission('microphone')}>
-            Open settings
-          </button>
-        </Row>
       </section>
 
       <p className="about">

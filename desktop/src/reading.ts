@@ -30,7 +30,16 @@ export function useReading(): { playing: string | null; error: string | null } {
 }
 
 /** Reads the text aloud, or stops it when that same text is already playing. */
-export async function toggleReading(id: string, text: string): Promise<void> {
+export function toggleReading(id: string, text: string): Promise<void> {
+  return toggle(id, () => api.readText(text));
+}
+
+/** Plays a recording from the history, or stops it. */
+export function togglePlaying(id: string, entry: number): Promise<void> {
+  return toggle(id, () => api.playRecording(entry));
+}
+
+async function toggle(id: string, start: () => Promise<void>): Promise<void> {
   if (current === id) {
     await api.stopReading();
     set(null);
@@ -38,7 +47,7 @@ export async function toggleReading(id: string, text: string): Promise<void> {
   }
   try {
     set(id);
-    await api.readText(text);
+    await start();
   } catch (e) {
     set(null, errorText(e));
   }

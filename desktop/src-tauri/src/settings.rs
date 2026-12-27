@@ -20,19 +20,25 @@ pub struct Settings {
     pub dictate_shortcut: String,
     pub command_shortcut: String,
     pub read_shortcut: String,
+    /// Pastes the last text again.
+    pub paste_shortcut: String,
     /// The language selected text is read aloud in.
     pub read_in: Language,
     /// Shows words in the overlay while you talk.
     pub live_words: bool,
     pub sounds: bool,
+    /// Microphones in the order to use them. Empty means the computer's default.
+    pub microphones: Vec<String>,
+    /// Keeps each recording for 14 days instead of deleting it once its text is written.
+    pub keep_recordings: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        let (dictate, command, read) = if cfg!(target_os = "macos") {
-            ("Alt+Space", "Alt+Shift+Space", "Alt+Shift+R")
+        let (dictate, command, read, paste) = if cfg!(target_os = "macos") {
+            ("Alt+Space", "Alt+Shift+Space", "Alt+Shift+R", "Alt+Shift+V")
         } else {
-            ("Ctrl+Shift+Space", "Ctrl+Alt+Space", "Ctrl+Alt+R")
+            ("Ctrl+Shift+Space", "Ctrl+Alt+Space", "Ctrl+Alt+R", "Ctrl+Alt+V")
         };
         Self {
             onboarded: false,
@@ -48,9 +54,12 @@ impl Default for Settings {
             dictate_shortcut: dictate.into(),
             command_shortcut: command.into(),
             read_shortcut: read.into(),
+            paste_shortcut: paste.into(),
             read_in: Language::Yo,
             live_words: true,
             sounds: true,
+            microphones: Vec::new(),
+            keep_recordings: false,
         }
     }
 }

@@ -44,7 +44,7 @@ async fn anthropic_replies(server: &MockServer, must_contain: &str, reply: &str)
 }
 
 fn input(write_in: WriteIn) -> DictationInput {
-    DictationInput { wav: vec![0; 100], heard: None, write_in, words: vec!["Adaeze".into()], snippets: vec![], style: Style::Casual }
+    DictationInput { audio: vec![0; 100], heard: None, write_in, words: vec!["Adaeze".into()], snippets: vec![], style: Style::Casual }
 }
 
 #[tokio::test]
@@ -141,7 +141,7 @@ async fn command_translates_the_selection_with_plotweaver() {
     anthropic_replies(&server, "selected_text", r#"{"translate_from":"en","translate_to":"yo","text":"Good morning"}"#).await;
     translations(&server, "en", "yo", "Ẹ kú àárọ̀").await;
 
-    let result = command(vec![0; 100], None, Some("Good morning".into()), &[], &pw, &anthropic(&server)).await.unwrap();
+    let result = command(&[0; 100], None, Some("Good morning".into()), &[], &pw, &anthropic(&server)).await.unwrap();
     assert_eq!(result.text, "Ẹ kú àárọ̀");
     assert_eq!(result.instruction, "translate am to Yorùbá");
 }
@@ -152,7 +152,7 @@ async fn command_rewrites_the_selection() {
     let pw = plotweaver(&server, "make it formal", "en", &["en"]).await;
     anthropic_replies(&server, "make it formal", r#"{"translate_from":null,"translate_to":null,"text":"Could you send it today?"}"#).await;
 
-    let result = command(vec![0; 100], None, Some("send am today".into()), &[], &pw, &anthropic(&server)).await.unwrap();
+    let result = command(&[0; 100], None, Some("send am today".into()), &[], &pw, &anthropic(&server)).await.unwrap();
     assert_eq!(result.text, "Could you send it today?");
 }
 
@@ -160,7 +160,7 @@ async fn command_rewrites_the_selection() {
 async fn command_needs_a_model() {
     let server = MockServer::start().await;
     let pw = plotweaver(&server, "make it formal", "en", &["en"]).await;
-    let error = command(vec![0; 100], None, None, &[], &pw, &Model::None).await.unwrap_err();
+    let error = command(&[0; 100], None, None, &[], &pw, &Model::None).await.unwrap_err();
     assert!(error.to_string().contains("needs a model"));
 }
 
@@ -211,7 +211,7 @@ async fn sends_whatsapp_notes_as_ogg() {
 
 fn document(body: &str) -> talkam_core::DocumentInput {
     talkam_core::DocumentInput {
-        wav: vec![0; 100],
+        audio: vec![0; 100],
         heard: None,
         write_in: WriteIn::Spoken,
         words: vec![],
@@ -257,4 +257,85 @@ async fn without_a_model_the_words_go_in_as_heard() {
     let change = talkam_core::write_document(document(""), &pw, &none).await.unwrap();
     assert_eq!(change.insert, "Ṣé o ti jẹun?");
     assert!(change.title.is_none());
+}
+
+#[tokio::test]
+async fn sends_the_whole_dictionary() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/transcriptions"))
+        .and(body_string_contains("\"Name99\""))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "text": "Name99 don come", "detected_language": "pcm" })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let pw = Plotweaver::with_base_url("pw-key", format!("{}/v1", server.uri())).unwrap();
+    let mut words: Vec<String> = (0..100).map(|i| format!("Name{i}")).collect();
+    words.push("a phrase that is far too long to be a word".into());
+    assert_eq!(pw.transcribe_file(vec![1, 2, 3], "note.ogg", &words).await.unwrap().text, "Name99 don come");
+}
+
+#[tokio::test]
+async fn a_long_recording_goes_up_in_parts() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/transcriptions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "text": "one part.", "detected_language": "en" })))
+        .expect(3)
+        .mount(&server)
+        .await;
+    let pw = Plotweaver::with_base_url("pw-key", format!("{}/v1", server.uri())).unwrap();
+    let eleven_minutes = vec![0i16; 16_000 * 60 * 11];
+    let heard = pw.transcribe(&eleven_minutes, &[]).await.unwrap();
+    assert_eq!(heard.text, "one part. one part. one part.");
+}
+
+fn long_speech() -> talkam_core::Transcript {
+    let text = (0..300).map(|i| format!("This is sentence number {i}.")).collect::<Vec<_>>().join(" ");
+    talkam_core::Transcript { text, main: Some("en".into()), languages: vec!["en".into()] }
+}
+
+#[tokio::test]
+async fn long_speech_is_written_part_by_part_to_the_end() {
+    let server = MockServer::start().await;
+    let pw = Plotweaver::with_base_url("pw-key", format!("{}/v1", server.uri())).unwrap();
+    anthropic_replies(&server, "number 0.", "The start.").await;
+    anthropic_replies(&server, "number 299.", "The end.").await;
+    anthropic_replies(&server, "number 150.", "The middle.").await;
+    let mut request = input(WriteIn::Spoken);
+    request.heard = Some(long_speech());
+    let text = dictate(request, &pw, &anthropic(&server)).await.unwrap().text;
+    assert_eq!(text, "The start.\n\nThe middle.\n\nThe end.");
+}
+
+#[tokio::test]
+async fn a_cut_off_reply_is_replaced_with_what_was_said() {
+    let server = MockServer::start().await;
+    let pw = plotweaver(&server, "abeg send am before four", "pcm", &["pcm"]).await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "content": [{ "type": "text", "text": "Abeg send" }], "stop_reason": "max_tokens",
+        })))
+        .mount(&server)
+        .await;
+    let result = dictate(input(WriteIn::Spoken), &pw, &anthropic(&server)).await.unwrap();
+    assert_eq!(result.text, "abeg send am before four");
+}
+
+#[tokio::test]
+async fn a_broken_reply_never_reaches_the_document() {
+    let server = MockServer::start().await;
+    let pw = plotweaver(&server, "Bisi walked home", "en", &["en"]).await;
+    anthropic_replies(&server, "none yet", r#"{"title": null, "insert": "Bisi walked"#).await;
+    let change = talkam_core::write_document(document(""), &pw, &anthropic(&server)).await.unwrap();
+    assert_eq!(change.insert, "Bisi walked home");
+}
+
+#[tokio::test]
+async fn no_internet_is_told_apart_from_other_errors() {
+    let pw = Plotweaver::with_base_url("pw-key", "http://127.0.0.1:9/v1").unwrap();
+    let error = pw.transcribe(&[0; 100], &[]).await.unwrap_err();
+    assert!(error.is_offline());
+    assert!(!pw.reachable().await);
 }

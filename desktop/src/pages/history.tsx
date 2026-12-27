@@ -16,6 +16,7 @@ function dayLabel(at: number): string {
 export function History() {
   const [query, setQuery] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   const load = useCallback(async () => setEntries(await api.history(query)), [query]);
 
@@ -24,6 +25,13 @@ export function History() {
     const unlisten = listen('history', () => void load());
     return () => void unlisten.then((stop) => stop());
   }, [load]);
+
+  const unwritten = entries.filter((e) => e.progress !== 'done').length;
+  const clear = () => {
+    if (!confirmClear) return setConfirmClear(true);
+    setConfirmClear(false);
+    void api.clearHistory().then(load);
+  };
 
   const groups: { day: string; entries: Entry[] }[] = [];
   for (const entry of entries) {
@@ -39,8 +47,12 @@ export function History() {
       <div className="toolbar">
         <input type="search" placeholder="Search what you said or wrote" value={query} onChange={(e) => setQuery(e.target.value)} />
         {entries.length > 0 && !query && (
-          <button className="text-button danger" onClick={() => void api.clearHistory().then(load)}>
-            Clear history
+          <button className="text-button danger" onClick={clear} onBlur={() => setConfirmClear(false)}>
+            {!confirmClear
+              ? 'Clear history'
+              : unwritten
+                ? `Click again to clear, with ${unwritten} recording${unwritten === 1 ? '' : 's'} not written yet`
+                : 'Click again to clear'}
           </button>
         )}
       </div>

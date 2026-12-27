@@ -59,7 +59,7 @@ export function ModelSettings() {
 
       {none ? (
         <p className="row-detail">
-          Talk Am types what Plotweaver heard, with its punctuation and numbers, and uses Plotweaver to translate. Command
+          Talk Am types what PlotWeaver heard, with its punctuation and numbers, and uses PlotWeaver to translate. Command
           mode needs a model.
         </p>
       ) : (

@@ -406,6 +406,62 @@ textarea {
   color: var(--grey);
 }
 
+.entry.saved {
+  border-color: var(--ink);
+}
+
+.entry-problem {
+  margin-top: 4px;
+  color: var(--grey);
+  font-size: 14px;
+}
+
+.entry.saved .entry-foot {
+  align-items: center;
+  margin-top: 12px;
+}
+
+.tag.attention {
+  background: var(--lime);
+  color: var(--ink);
+}
+
+.mics {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: mic;
+}
+
+.mics li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.mics li:not(.other)::before {
+  counter-increment: mic;
+  content: counter(mic);
+  font: 700 15px/1 var(--display);
+}
+
+.mics li.other {
+  background: none;
+}
+
+.mic-name {
+  flex: 1;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
 .tag {
   padding: 1px 8px;
   border-radius: 999px;

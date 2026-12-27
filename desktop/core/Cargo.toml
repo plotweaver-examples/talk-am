@@ -1,6 +1,6 @@
 [package]
 name = "talkam-core"
-description = "The Talk Am dictation engine: Plotweaver speech to text, model cleanup and translation."
+description = "The Talk Am dictation engine: PlotWeaver speech to text, model cleanup and translation."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -44,12 +44,12 @@ export function Onboarding() {
 
       {step === 'plotweaver' && (
         <section className="ob">
-          <h1>Add your Plotweaver key.</h1>
+          <h1>Add your PlotWeaver key.</h1>
           <p className="ob-lede">
-            Plotweaver hears Nigerian languages, mixed in one sentence, and translates between them. Your key is saved in
+            PlotWeaver hears Nigerian languages, mixed in one sentence, and translates between them. Your key is saved in
             your {platform === 'macos' ? 'Keychain' : 'Credential Manager'}.
           </p>
-          <KeyField saved={view.hasPlotweaverKey} placeholder="Paste your Plotweaver key" onSave={(value) => setKey('plotweaver', value)} />
+          <KeyField saved={view.hasPlotweaverKey} placeholder="Paste your PlotWeaver key" onSave={(value) => setKey('plotweaver', value)} />
           <div className="ob-actions">
             <button className="text-button" onClick={() => void openUrl('https://plotweaver.app')}>
               Get a key at plotweaver.app

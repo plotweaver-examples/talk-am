@@ -39,10 +39,13 @@ export function Home({ go }: { go: (page: PageId) => void }) {
   const { view } = useApp();
   const [stats, setStats] = useState<Stats | null>(null);
   const [recent, setRecent] = useState<Entry[]>([]);
+  const [unfinished, setUnfinished] = useState<Entry[]>([]);
 
   const load = useCallback(async () => {
     setStats(await api.stats());
-    setRecent((await api.history('')).slice(0, 3));
+    const left = await api.unfinished();
+    setUnfinished(left);
+    setRecent((await api.history('')).filter((e) => !left.some((u) => u.id === e.id)).slice(0, 3));
   }, []);
 
   useEffect(() => {
@@ -62,8 +65,19 @@ export function Home({ go }: { go: (page: PageId) => void }) {
       <p className="hero-sub">
         Let go and the words appear where your cursor is. Tap it once to talk hands-free, tap again to stop. Select text
         and hold <Keycaps shortcut={settings.commandShortcut} platform={platform} /> to say what to do with it, or press{' '}
-        <Keycaps shortcut={settings.readShortcut} platform={platform} /> to hear it read aloud.
+        <Keycaps shortcut={settings.readShortcut} platform={platform} /> to hear it read aloud. <Keycaps shortcut="Esc" platform={platform} /> cancels.
       </p>
+
+      {unfinished.length > 0 && (
+        <section className="recent" aria-label="Recordings to finish">
+          <div className="section-head">
+            <h2>You were saying something</h2>
+          </div>
+          {unfinished.map((entry) => (
+            <EntryCard key={entry.id} entry={entry} onDelete={(id) => void api.deleteEntry(id).then(load)} />
+          ))}
+        </section>
+      )}
 
       {view.globeKeyBusy && (
         <div className="notice">
@@ -87,7 +101,7 @@ export function Home({ go }: { go: (page: PageId) => void }) {
       )}
       {!view.hasPlotweaverKey && (
         <div className="notice">
-          <p>Talk Am needs your Plotweaver key to hear you.</p>
+          <p>Talk Am needs your PlotWeaver key to hear you.</p>
           <button className="button" onClick={() => go('settings')}>
             Add key
           </button>
