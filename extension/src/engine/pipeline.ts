@@ -1,7 +1,7 @@
 import { NOTHING_HEARD, TalkError } from './errors';
 import { isLanguage, languageLabel, type Language, type WriteIn } from './languages';
 import type { Model } from './model';
-import type { Plotweaver, Transcript } from './plotweaver';
+import type { PlotWeaver, Transcript } from './plotweaver';
 import prompts from './prompts';
 import { matchSnippet, type Snippet } from './snippets';
 import { styleInstruction, type Style } from './styles';
@@ -31,18 +31,18 @@ function system(parts: (string | null)[], words: string[]): string {
   return out.join('\n\n');
 }
 
-async function listen(plotweaver: Plotweaver, audio: Blob, words: string[]): Promise<Transcript> {
+async function listen(plotweaver: PlotWeaver, audio: Blob, words: string[]): Promise<Transcript> {
   const heard = await plotweaver.transcribe(audio, 'speech.wav', words);
   if (!heard.text) throw new TalkError(NOTHING_HEARD);
   return heard;
 }
 
 /**
- * Plotweaver hears the speech, mixed languages and all, and the model writes what was meant.
- * For another language, Plotweaver translates: into English as a guide for the model, and from
+ * PlotWeaver hears the speech, mixed languages and all, and the model writes what was meant.
+ * For another language, PlotWeaver translates: into English as a guide for the model, and from
  * clean English into the Nigerian language asked for.
  */
-export async function dictate(input: DictationInput, plotweaver: Plotweaver, model: Model): Promise<Dictation> {
+export async function dictate(input: DictationInput, plotweaver: PlotWeaver, model: Model): Promise<Dictation> {
   const heard = await listen(plotweaver, input.audio, input.words);
   const done = (text: string): Dictation => ({ text, heard: heard.text, languages: heard.languages });
 
@@ -92,12 +92,12 @@ function parseReply(reply: string): CommandReply | null {
   }
 }
 
-/** Applies a spoken instruction to the selected text, or writes what it asks for. Nigerian-language translations go to Plotweaver. */
+/** Applies a spoken instruction to the selected text, or writes what it asks for. Nigerian-language translations go to PlotWeaver. */
 export async function command(
   audio: Blob,
   selection: string,
   words: string[],
-  plotweaver: Plotweaver,
+  plotweaver: PlotWeaver,
   model: Model,
 ): Promise<Dictation> {
   if (model.none) throw new TalkError('Command mode needs a model. Choose one in Talk Am settings.');

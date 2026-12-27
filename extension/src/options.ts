@@ -265,7 +265,7 @@ function renderSnippets() {
 
 function render() {
   $('plotweaver-key').replaceChildren(
-    keyField(settings.hasPlotweaverKey, 'Paste your Plotweaver key', (value) =>
+    keyField(settings.hasPlotweaverKey, 'Paste your PlotWeaver key', (value) =>
       save({ plotweaverKey: value }, value ? 'Key saved' : 'Key removed'),
     ),
   );

@@ -27,15 +27,15 @@ The extension is not in the Chrome Web Store yet. To load it:
 1. Download `talk-am-chrome.zip` from the [latest release](https://github.com/sholajegede/talk-am/releases/latest) and unzip it, or build it yourself as shown below.
 2. Open `chrome://extensions` and turn on **Developer mode** at the top right.
 3. Click **Load unpacked** and choose the unzipped folder, or `extension/dist` if you built it.
-4. The settings page opens. Click **Allow microphone**, paste your [Plotweaver](https://plotweaver.app) key, and pick a writing model if you want one.
+4. The settings page opens. Click **Allow microphone**, paste your [PlotWeaver](https://plotweaver.app) key, and pick a writing model if you want one.
 
 Websites you had open before installing need a reload before the shortcuts work in them.
 
 ## Your keys
 
-You need a Plotweaver key. A model key is optional: Anthropic, OpenAI, OpenRouter, Google Gemini, Groq, any OpenAI-compatible server, or Ollama on your own computer. With **None**, Talk Am types what Plotweaver heard, with its punctuation and numbers.
+You need a PlotWeaver key. A model key is optional: Anthropic, OpenAI, OpenRouter, Google Gemini, Groq, any OpenAI-compatible server, or Ollama on your own computer. With **None**, Talk Am types what PlotWeaver heard, with its punctuation and numbers.
 
-Keys are saved in the extension's own storage in your Chrome profile. Only the extension's settings page and its background worker read them. The script that runs in each website never does, and websites cannot reach the extension's storage. Your voice goes from your browser straight to Plotweaver, and the transcript to the model you chose.
+Keys are saved in the extension's own storage in your Chrome profile. Only the extension's settings page and its background worker read them. The script that runs in each website never does, and websites cannot reach the extension's storage. Your voice goes from your browser straight to PlotWeaver, and the transcript to the model you chose.
 
 To use a model on another server, choose **Other OpenAI-compatible** and save its address. Chrome then asks you to let Talk Am reach that server. If Ollama refuses requests from the extension, start it with `OLLAMA_ORIGINS=chrome-extension://*`.
 
@@ -46,7 +46,7 @@ To use a model on another server, choose **Other OpenAI-compatible** and save it
 | [`src/content.ts`](src/content.ts) | Runs in each website. Watches for the shortcuts, shows the listening pill and types the result where you were. |
 | [`src/background.ts`](src/background.ts) | The extension's worker. Holds the keys, runs each dictation and passes messages between the page and the microphone. |
 | [`src/offscreen.ts`](src/offscreen.ts) | A hidden extension page that records your microphone at 16 kHz and plays read-aloud audio. Websites never get microphone access. |
-| [`src/engine`](src/engine) | Plotweaver, the model providers and the dictation steps, in TypeScript. It follows the desktop app's Rust engine and shares its prompts from [`web/lib/prompts.json`](../web/lib/prompts.json). |
+| [`src/engine`](src/engine) | PlotWeaver, the model providers and the dictation steps, in TypeScript. It follows the desktop app's Rust engine and shares its prompts from [`web/lib/prompts.json`](../web/lib/prompts.json). |
 
 Text is typed with the browser's own typing command, so the site's editor, undo and character counts all treat it as typing. Editors that ignore that get a paste event instead. If there is nowhere to type, the text goes on your clipboard and the pill tells you.
 

@@ -101,7 +101,7 @@ async function send(name: string, url: string, init: RequestInit, fetchFn: typeo
   }
 }
 
-/** The model that writes. With no provider, the cleanup is skipped and Plotweaver's words are used as heard. */
+/** The model that writes. With no provider, the cleanup is skipped and PlotWeaver's words are used as heard. */
 export function createModel(settings: ModelSettings, fetchFn: typeof fetch = fetch): Model {
   if (!settings.provider || settings.provider === 'none') {
     return { none: true, complete: async (_system, prompt) => prompt };

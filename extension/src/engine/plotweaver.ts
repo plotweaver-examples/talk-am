@@ -2,33 +2,34 @@ import { TalkError, statusMessage } from './errors';
 import type { Language } from './languages';
 
 export const PLOTWEAVER_URL = 'https://api.plotweaver.app/v1';
-const MAX_KEYTERMS = 20;
+/** PlotWeaver takes up to 1,000 words, each up to 50 characters and 5 words long. */
+const MAX_KEYTERMS = 1000;
 const TRANSLATION_CHUNK = 1500;
 const SPEECH_CHUNK = 300;
 
 export interface Transcript {
   text: string;
-  /** The language most of the speech is in, as Plotweaver reports it. */
+  /** The language most of the speech is in, as PlotWeaver reports it. */
   main: string | null;
   /** Every language heard, in the order first heard. More than one means mixed speech. */
   languages: string[];
 }
 
-export interface Plotweaver {
+export interface PlotWeaver {
   transcribe(audio: Blob, fileName: string, words: string[]): Promise<Transcript>;
   translate(text: string, source: Language, target: Language): Promise<string>;
   speak(text: string, language: Language): Promise<Blob>;
 }
 
-export function createPlotweaver(key: string, baseUrl = PLOTWEAVER_URL, fetchFn: typeof fetch = fetch): Plotweaver {
+export function createPlotweaver(key: string, baseUrl = PLOTWEAVER_URL, fetchFn: typeof fetch = fetch): PlotWeaver {
   async function call(path: string, init: RequestInit): Promise<Response> {
     let response: Response;
     try {
       response = await fetchFn(`${baseUrl}${path}`, { ...init, headers: { 'X-API-Key': key, ...init.headers } });
     } catch {
-      throw new TalkError('Could not reach Plotweaver. Check your connection.');
+      throw new TalkError('Could not reach PlotWeaver. Check your connection.');
     }
-    if (!response.ok) throw new TalkError(`Plotweaver: ${statusMessage(response.status, await response.text())}`);
+    if (!response.ok) throw new TalkError(`PlotWeaver: ${statusMessage(response.status, await response.text())}`);
     return response;
   }
 
@@ -39,7 +40,7 @@ export function createPlotweaver(key: string, baseUrl = PLOTWEAVER_URL, fetchFn:
       body: JSON.stringify({ text, source_language: source, target_language: target }),
     });
     const body = (await response.json()) as { translated_text?: string };
-    if (!body.translated_text) throw new TalkError('Plotweaver: no translation returned.');
+    if (!body.translated_text) throw new TalkError('PlotWeaver: no translation returned.');
     return body.translated_text;
   }
 
@@ -51,7 +52,7 @@ export function createPlotweaver(key: string, baseUrl = PLOTWEAVER_URL, fetchFn:
       form.append('format', 'smart');
       const terms = words
         .map((w) => w.trim())
-        .filter(Boolean)
+        .filter((w) => w && [...w].length <= 50 && w.split(/\s+/).length <= 5)
         .slice(0, MAX_KEYTERMS);
       if (terms.length) form.append('keyterms', JSON.stringify(terms));
       const response = await call('/transcriptions', { method: 'POST', body: form });

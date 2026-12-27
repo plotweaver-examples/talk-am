@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { TalkError } from '../src/engine/errors';
+import { statusMessage, TalkError } from '../src/engine/errors';
 import { createModel, listModels } from '../src/engine/model';
 import { command, dictate } from '../src/engine/pipeline';
-import { createPlotweaver, type Plotweaver, type Transcript } from '../src/engine/plotweaver';
+import { createPlotweaver, type PlotWeaver, type Transcript } from '../src/engine/plotweaver';
 import { readAloud } from '../src/engine/speech';
 import { styleForSite } from '../src/engine/styles';
 import { encodeWav } from '../src/engine/wav';
@@ -12,7 +12,7 @@ const audio = new Blob([new Uint8Array(8)], { type: 'audio/wav' });
 function fakePlotweaver(heard: Transcript) {
   const translations: string[] = [];
   const spoken: string[] = [];
-  const plotweaver: Plotweaver = {
+  const plotweaver: PlotWeaver = {
     transcribe: async () => heard,
     translate: async (text, source, target) => {
       translations.push(`${source}>${target}:${text}`);
@@ -55,7 +55,7 @@ describe('dictate', () => {
     expect(calls[0]!.system).toContain('Adaeze');
   });
 
-  it('writes English with Plotweaver’s translation as a guide', async () => {
+  it('writes English with PlotWeaver’s translation as a guide', async () => {
     const { plotweaver, translations } = fakePlotweaver(mixed);
     const { model, calls } = fakeModel();
     await dictate({ ...base, writeIn: 'en' }, plotweaver, model);
@@ -99,7 +99,7 @@ describe('dictate', () => {
 });
 
 describe('command', () => {
-  it('sends Nigerian-language translations to Plotweaver', async () => {
+  it('sends Nigerian-language translations to PlotWeaver', async () => {
     const { plotweaver, translations } = fakePlotweaver({
       text: 'translate this to Yorùbá',
       main: 'en',
@@ -150,12 +150,18 @@ describe('providers', () => {
     await expect(model.complete('s', 'p')).rejects.toThrow('OpenRouter: your key was not accepted');
   });
 
+  it('says what to do when the PlotWeaver account needs attention', () => {
+    expect(statusMessage(402, '{"detail":{"code":"billing_setup_required"}}')).toContain('Add credit');
+    expect(statusMessage(429, '{"detail":{"code":"usage_limit_reached"}}')).toContain('used all your minutes');
+    expect(statusMessage(429, '{}')).toContain('too many requests');
+  });
+
   it('lists models', async () => {
     const fetchFn = (async () => new Response('{"data":[{"id":"b"},{"id":"a"}]}')) as unknown as typeof fetch;
     expect(await listModels({ provider: 'groq', key: 'k', model: '', baseUrl: '' }, fetchFn)).toEqual(['a', 'b']);
   });
 
-  it('reads every language Plotweaver heard', async () => {
+  it('reads every language PlotWeaver heard', async () => {
     let form: FormData | undefined;
     const fetchFn = (async (_url: string, init: RequestInit) => {
       form = init.body as FormData;

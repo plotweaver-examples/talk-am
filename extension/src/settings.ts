@@ -12,7 +12,7 @@ export interface Settings {
   readIn: Language;
   words: string[];
   snippets: Snippet[];
-  /** Only changed by tests, to point at a fake Plotweaver. */
+  /** Only changed by tests, to point at a fake PlotWeaver. */
   plotweaverUrl: string;
 }
 
