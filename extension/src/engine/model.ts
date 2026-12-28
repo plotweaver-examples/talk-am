@@ -135,7 +135,7 @@ export function createModel(settings: ModelSettings, fetchFn: typeof fetch = fet
             `${baseUrl}/chat/completions`,
             {
               method: 'POST',
-              headers: { ...headers, 'HTTP-Referer': 'https://github.com/sholajegede/talk-am', 'X-Title': 'Talk Am' },
+              headers: { ...headers, 'HTTP-Referer': 'https://github.com/plotweaver-examples/talk-am', 'X-Title': 'Talk Am' },
               body: JSON.stringify({
                 model,
                 max_tokens: MAX_TOKENS,

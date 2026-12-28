@@ -1,4 +1,4 @@
-const RELEASES = 'https://github.com/sholajegede/talk-am/releases/latest/download';
+const RELEASES = 'https://github.com/plotweaver-examples/talk-am/releases/latest/download';
 
 /** What the site's download buttons point at. Each goes through /download/<platform> so it can be counted. */
 export const DOWNLOADS = {

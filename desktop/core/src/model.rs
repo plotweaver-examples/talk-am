@@ -104,7 +104,7 @@ impl Model {
                 }
                 let mut request = client
                     .post(format!("{base_url}/chat/completions"))
-                    .header("HTTP-Referer", "https://github.com/sholajegede/talk-am")
+                    .header("HTTP-Referer", "https://github.com/plotweaver-examples/talk-am")
                     .header("X-Title", "Talk Am")
                     .json(&serde_json::json!({
                         "model": model,

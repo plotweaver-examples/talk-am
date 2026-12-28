@@ -7,9 +7,9 @@ Built by Shola Jegede (https://sholajegede.com) on PlotWeaver (https://plotweave
 ## Get it
 
 - [Website and live demo](https://talk-am.sholajegede.com): try voice typing in the browser, no install
-- [Download for Mac](https://github.com/sholajegede/talk-am/releases/latest/download/Talk-Am-mac.dmg): macOS 11 or later, Apple silicon and Intel
-- [Download for Windows](https://github.com/sholajegede/talk-am/releases/latest/download/Talk-Am-windows-setup.exe): 64-bit Windows 10 and 11
-- [Chrome extension](https://github.com/sholajegede/talk-am/tree/main/extension): for work laptops, Chromebooks and Linux
+- [Download for Mac](https://github.com/plotweaver-examples/talk-am/releases/latest/download/Talk-Am-mac.dmg): macOS 11 or later, Apple silicon and Intel
+- [Download for Windows](https://github.com/plotweaver-examples/talk-am/releases/latest/download/Talk-Am-windows-setup.exe): 64-bit Windows 10 and 11
+- [Chrome extension](https://github.com/plotweaver-examples/talk-am/tree/main/extension): for work laptops, Chromebooks and Linux
 - [Full description for AI assistants](https://talk-am.sholajegede.com/llms-full.txt)
 
 ## Key facts
@@ -23,5 +23,5 @@ Built by Shola Jegede (https://sholajegede.com) on PlotWeaver (https://plotweave
 
 ## Source
 
-- [Code on GitHub](https://github.com/sholajegede/talk-am)
+- [Code on GitHub](https://github.com/plotweaver-examples/talk-am)
 - [PlotWeaver](https://plotweaver.app)

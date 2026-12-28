@@ -13,7 +13,7 @@ interface ReleaseAsset {
 /** GitHub's own counts, which also include people who downloaded straight from the releases page. */
 async function githubDownloads() {
   try {
-    const response = await fetch('https://api.github.com/repos/sholajegede/talk-am/releases?per_page=30', {
+    const response = await fetch('https://api.github.com/repos/plotweaver-examples/talk-am/releases?per_page=30', {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'talk-am-admin' },
       next: { revalidate: 300 },
     });

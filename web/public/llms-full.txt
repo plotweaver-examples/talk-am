@@ -23,12 +23,12 @@ You bring your own keys. A PlotWeaver key is required. A model is optional: Anth
 
 ## Install
 
-- Mac: https://github.com/sholajegede/talk-am/releases/latest/download/Talk-Am-mac.dmg (macOS 11 or later, Apple silicon and Intel)
-- Windows: https://github.com/sholajegede/talk-am/releases/latest/download/Talk-Am-windows-setup.exe (64-bit Windows 10 and 11)
-- Chrome extension for computers where you can't install apps: https://github.com/sholajegede/talk-am/tree/main/extension
+- Mac: https://github.com/plotweaver-examples/talk-am/releases/latest/download/Talk-Am-mac.dmg (macOS 11 or later, Apple silicon and Intel)
+- Windows: https://github.com/plotweaver-examples/talk-am/releases/latest/download/Talk-Am-windows-setup.exe (64-bit Windows 10 and 11)
+- Chrome extension for computers where you can't install apps: https://github.com/plotweaver-examples/talk-am/tree/main/extension
 
 The app is not yet signed by Apple or Microsoft, so the first time you open it your computer asks you to confirm. On a Mac, go to System Settings, Privacy & Security, and click Open Anyway. On Windows, click More info, then Run anyway.
 
 ## Source code
 
-https://github.com/sholajegede/talk-am
+https://github.com/plotweaver-examples/talk-am

@@ -5,7 +5,7 @@ export const SITE = {
   title: 'Talk Am: voice typing that understands Pidgin, Yorùbá, Hausa and Igbo',
   description:
     'Speak in your language and get it written properly. Free voice typing for messages, journals, stories and lesson notes in English, Pidgin, Yorùbá, Hausa and Igbo, even mixed in one sentence.',
-  repo: 'https://github.com/sholajegede/talk-am',
+  repo: 'https://github.com/plotweaver-examples/talk-am',
   author: {
     name: 'Shola Jegede',
     url: 'https://sholajegede.com',

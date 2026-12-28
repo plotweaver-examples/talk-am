@@ -24,7 +24,7 @@ If the Talk Am desktop app is running, it gets these shortcuts first, so use one
 
 The extension is not in the Chrome Web Store yet. To load it:
 
-1. Download `talk-am-chrome.zip` from the [latest release](https://github.com/sholajegede/talk-am/releases/latest) and unzip it, or build it yourself as shown below.
+1. Download `talk-am-chrome.zip` from the [latest release](https://github.com/plotweaver-examples/talk-am/releases/latest) and unzip it, or build it yourself as shown below.
 2. Open `chrome://extensions` and turn on **Developer mode** at the top right.
 3. Click **Load unpacked** and choose the unzipped folder, or `extension/dist` if you built it.
 4. The settings page opens. Click **Allow microphone**, paste your [PlotWeaver](https://plotweaver.app) key, and pick a writing model if you want one.

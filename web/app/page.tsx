@@ -6,7 +6,7 @@ import { Tour } from '@/components/landing/tour';
 import { JsonLd } from '@/components/json-ld';
 import { SITE } from '@/lib/site';
 
-const GITHUB = 'https://github.com/sholajegede/talk-am';
+const GITHUB = 'https://github.com/plotweaver-examples/talk-am';
 const MAC_DMG = '/download/mac';
 /** Turn on once a release carries the Windows installer. */
 const WINDOWS_READY = true;
