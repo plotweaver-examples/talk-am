@@ -1,10 +1,12 @@
 use crate::audio::Recorder;
 use crate::documents::{Documents, WriteTarget};
 use crate::history::{now_ms, Entry, History, Kind, Progress};
+use crate::pill::Pill;
 use crate::player::Player;
 use crate::recordings::{loudest, Meta, Recordings, KEEP_FOR_MS};
-use crate::settings::{self, Settings};
+use crate::settings::{self, KeepHistory, Settings};
 use crate::system::FrontWindow;
+use crate::updates::Ready;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -35,7 +37,7 @@ pub enum Session {
         /// Set when the words go into a document in the Write space instead of the app in front.
         target: Option<WriteTarget>,
     },
-    Working { id: u64, mode: Mode, target: Option<WriteTarget> },
+    Working { id: u64, mode: Mode, target: Option<WriteTarget>, window: Option<FrontWindow> },
     Reading { id: u64 },
 }
 
@@ -43,6 +45,14 @@ pub enum Session {
 pub struct Live {
     pub audio: mpsc::Sender<Vec<u8>>,
     pub task: tauri::async_runtime::JoinHandle<talkam_core::Result<Transcript>>,
+}
+
+/// The last text typed into another app, so it can be swapped for the exact words.
+pub struct Typed {
+    pub window: Option<FrontWindow>,
+    pub clean: String,
+    pub exact: String,
+    pub showing_exact: bool,
 }
 
 pub struct AppState {
@@ -56,6 +66,12 @@ pub struct AppState {
     pub player: Player,
     pub live: Mutex<Option<Live>>,
     pub recordings: Recordings,
+    pub pill: Pill,
+    pub typed: Mutex<Option<Typed>>,
+    /// The last text, for pasting again. Kept here too, as the history may be turned off.
+    pub last_text: Mutex<Option<(String, Option<String>)>>,
+    pub update: Mutex<Option<Ready>>,
+    pub last_talk: Mutex<Instant>,
     /// The task writing the current dictation, to stop when the person presses Esc.
     pub worker: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// History entries being written again right now, so none is written twice at once.
@@ -79,6 +95,7 @@ impl AppState {
         let documents_path = dir.join("documents.json");
         let recordings = Recordings::new(dir.join("recordings"));
         let mut history: History = settings::load(&history_path);
+        history.fill_in();
         if recover(&mut history, &recordings, now_ms()) {
             let _ = settings::save(&history_path, &history);
         }
@@ -92,6 +109,11 @@ impl AppState {
             player: Player::new(),
             live: Mutex::new(None),
             recordings,
+            pill: Pill::default(),
+            typed: Mutex::new(None),
+            last_text: Mutex::new(None),
+            update: Mutex::new(None),
+            last_talk: Mutex::new(Instant::now()),
             worker: Mutex::new(None),
             rewriting: Mutex::new(HashSet::new()),
             escape_taken: Mutex::new(false),
@@ -121,6 +143,33 @@ impl AppState {
         Ok(())
     }
 
+    /// The window the current dictation is for.
+    pub fn talking_in(&self) -> Option<FrontWindow> {
+        match &*self.session.lock().unwrap() {
+            Session::Recording { window, .. } => window.clone(),
+            Session::Working { window, .. } => window.clone(),
+            _ => None,
+        }
+    }
+
+    /// Removes old texts when the person chose not to keep them. Returns whether any went.
+    pub fn tidy_history(&self) -> bool {
+        if self.settings().keep_history == KeepHistory::Always {
+            return false;
+        }
+        let (gone, changed) = {
+            let mut history = self.history.lock().unwrap();
+            let before = history.entries.len();
+            let gone = history.forget_old(now_ms());
+            (gone, history.entries.len() != before)
+        };
+        gone.into_iter().for_each(|id| self.recordings.delete(id));
+        if changed {
+            self.save_history();
+        }
+        changed
+    }
+
     pub fn save_documents(&self) -> Result<(), String> {
         let documents = self.documents.lock().unwrap();
         settings::save(&self.documents_path, &*documents).map_err(|e| format!("Could not save your writing: {e}"))
@@ -128,7 +177,11 @@ impl AppState {
 
     pub fn save_history(&self) {
         let history = self.history.lock().unwrap();
-        if let Err(error) = settings::save(&self.history_path, &*history) {
+        // The version before would still hold texts the person deleted.
+        let _ = std::fs::remove_file(self.history_path.with_extension("bak"));
+        let saved = settings::save(&self.history_path, &*history);
+        let _ = std::fs::remove_file(self.history_path.with_extension("bak"));
+        if let Err(error) = saved {
             eprintln!("could not save history: {error}");
         }
     }

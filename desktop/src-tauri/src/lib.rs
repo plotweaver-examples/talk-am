@@ -4,14 +4,17 @@ mod documents;
 mod flow;
 mod history;
 mod holdkey;
+mod pill;
 mod player;
 mod recordings;
+mod report;
 mod secrets;
 mod settings;
 mod shortcuts;
 mod state;
 mod system;
 mod tray;
+mod updates;
 mod window;
 
 use state::AppState;
@@ -25,6 +28,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             secrets::init(dir.clone());
@@ -32,7 +36,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-            // The overlay is see-through around the pill; clicks pass to the app underneath.
+            // The overlay is see-through around the pill; clicks pass to the app underneath, except
+            // on the pill itself, which `pill` looks after.
             if let Some(overlay) = app.get_webview_window("overlay") {
                 let _ = overlay.set_ignore_cursor_events(true);
             }
@@ -40,6 +45,8 @@ pub fn run() {
             let shortcut_failed = shortcuts::register(app.handle()).is_err();
             holdkey::start(app.handle(), app.state::<AppState>().settings().hold_key);
             flow::write_waiting(app.handle().clone());
+            flow::housekeeping(app.handle().clone());
+            updates::start(app.handle());
             if shortcut_failed || !app.state::<AppState>().settings().onboarded {
                 window::show_main(app.handle());
             }
@@ -68,6 +75,16 @@ pub fn run() {
             commands::history,
             commands::stats,
             commands::delete_entry,
+            commands::fix_entry,
+            commands::learned,
+            commands::usage,
+            commands::install_update,
+            commands::pill_areas,
+            commands::drag_pill,
+            commands::drop_pill,
+            commands::write_in,
+            commands::preview_report,
+            commands::save_report,
             commands::retry_entry,
             commands::play_recording,
             commands::unfinished,

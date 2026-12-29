@@ -3,6 +3,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { api, errorText } from '../api';
 import { useApp } from '../context';
 import { KeyField } from './key-field';
+import { Choice } from './ui';
 
 export function ModelSettings() {
   const { view, save, setKey } = useApp();
@@ -31,31 +32,17 @@ export function ModelSettings() {
 
   return (
     <div className="model-settings">
-      <div className="providers" role="radiogroup" aria-label="Model provider">
-        {providers.map((p) => (
-          <button
-            key={p.id}
-            role="radio"
-            aria-checked={settings.provider === p.id}
-            className="provider"
-            onClick={() => {
-              setModels(null);
-              setError(null);
-              void save({ provider: p.id, model: '', baseUrl: '' });
-            }}
-          >
-            {p.name}
-          </button>
-        ))}
-        <button
-          role="radio"
-          aria-checked={none}
-          className="provider"
-          onClick={() => void save({ provider: 'none', model: '', baseUrl: '' })}
-        >
-          No model
-        </button>
-      </div>
+      <Choice
+        label="Model provider"
+        className="providers"
+        value={settings.provider}
+        options={[...providers.map((p) => ({ code: p.id, label: p.name })), { code: 'none', label: 'No model' }]}
+        onChange={(id) => {
+          setModels(null);
+          setError(null);
+          void save({ provider: id, model: '', baseUrl: '' });
+        }}
+      />
 
       {none ? (
         <p className="row-detail">
@@ -96,7 +83,7 @@ export function ModelSettings() {
             <span>Model</span>
             <div className="model-pick">
               {models && models.length > 0 ? (
-                <select value={settings.model} onChange={(e) => void save({ model: e.target.value })}>
+                <select aria-label="Model" value={settings.model} onChange={(e) => void save({ model: e.target.value })}>
                   <option value="">Choose a model</option>
                   {models.map((m) => (
                     <option key={m} value={m}>
@@ -107,6 +94,7 @@ export function ModelSettings() {
               ) : (
                 <input
                   key={settings.provider}
+                  aria-label="Model"
                   defaultValue={settings.model}
                   placeholder={provider?.defaultModel ?? 'Model name'}
                   onBlur={(e) => void save({ model: e.target.value.trim() })}

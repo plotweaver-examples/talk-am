@@ -1,14 +1,24 @@
 use crate::flow;
 use crate::state::{AppState, Mode, Session};
+use std::sync::Arc;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 const ESCAPE: &str = "Escape";
 
 /// What a shortcut does when it goes down and when it comes up.
-type Action = fn(&AppHandle, ShortcutState);
+type Action = Box<dyn Fn(&AppHandle, ShortcutState) + Send + Sync>;
 
-/// Registers the dictation and command shortcuts from the settings, replacing any before.
+/// For shortcuts that type something: their own keys have to be up first.
+fn on_release(action: impl Fn(&AppHandle) + Send + Sync + 'static) -> Action {
+    Box::new(move |app, state| {
+        if state == ShortcutState::Released {
+            action(app);
+        }
+    })
+}
+
+/// Registers every shortcut from the settings, replacing any before.
 pub fn register(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
     let result = try_register(app, &state);
@@ -25,19 +35,27 @@ fn try_register(app: &AppHandle, state: &AppState) -> Result<(), String> {
     for keys in registered.drain(..) {
         let _ = shortcuts.unregister(keys.as_str());
     }
-    let all: [(String, Action); 4] = [
-        (settings.dictate_shortcut, |app, state| talk(app, state, Mode::Dictate)),
-        (settings.command_shortcut, |app, state| talk(app, state, Mode::Command)),
-        (settings.read_shortcut, |app, state| talk(app, state, Mode::Read)),
-        (settings.paste_shortcut, |app, state| {
-            if state == ShortcutState::Released {
-                flow::paste_last(app);
-            }
-        }),
+    let mut all: Vec<(String, Action)> = vec![
+        (settings.dictate_shortcut, Box::new(|app, state| talk(app, state, Mode::Dictate))),
+        (settings.command_shortcut, Box::new(|app, state| talk(app, state, Mode::Command))),
+        (settings.read_shortcut, Box::new(|app, state| talk(app, state, Mode::Read))),
+        (settings.paste_shortcut, on_release(flow::paste_last)),
+        (settings.swap_shortcut, on_release(flow::swap_last)),
     ];
+    for command in settings.commands.into_iter().filter(|c| !c.shortcut.is_empty()) {
+        let name = command.name.clone();
+        all.push((command.shortcut, on_release(move |app| flow::run_saved(app, &name))));
+    }
     for (keys, action) in all {
+        if registered.contains(&keys) {
+            return Err(format!("{keys} is used twice in Talk Am. Pick another shortcut."));
+        }
+        let action = Arc::new(action);
         shortcuts
-            .on_shortcut(keys.as_str(), move |app, _, event| on_main_thread(app, move |app| action(app, event.state())))
+            .on_shortcut(keys.as_str(), move |app, _, event| {
+                let action = action.clone();
+                on_main_thread(app, move |app| action(app, event.state()));
+            })
             .map_err(|_| format!("{keys} is already used by another app. Pick another shortcut in Settings."))?;
         registered.push(keys);
     }

@@ -61,6 +61,7 @@ export function KeyField({
         autoComplete="off"
         spellCheck={false}
         placeholder={placeholder}
+        aria-label={placeholder}
         value={value}
         onChange={(event) => setValue(event.target.value)}
       />

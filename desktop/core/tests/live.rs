@@ -53,7 +53,7 @@ async fn streams_audio_and_collects_the_transcript() {
     let shown_by_callback = shown.clone();
 
     let task = tokio::spawn(async move {
-        transcribe_live(&plotweaver, &[], receiver, move |text| shown_by_callback.lock().unwrap().push(text.display())).await
+        transcribe_live(&plotweaver, &Default::default(), receiver, move |text| shown_by_callback.lock().unwrap().push(text.display())).await
     });
     for _ in 0..5 {
         audio.send(vec![0u8; 1000]).await.unwrap();
@@ -83,7 +83,7 @@ async fn a_dropped_stream_is_an_error_not_half_a_transcript() {
     });
     let plotweaver = Plotweaver::with_base_url("pw-key", base).unwrap();
     let (audio, receiver) = mpsc::channel(16);
-    let task = tokio::spawn(async move { transcribe_live(&plotweaver, &[], receiver, |_| {}).await });
+    let task = tokio::spawn(async move { transcribe_live(&plotweaver, &Default::default(), receiver, |_| {}).await });
     audio.send(vec![0u8; 2560]).await.unwrap();
     let result = task.await.unwrap();
     assert!(result.unwrap_err().is_offline());

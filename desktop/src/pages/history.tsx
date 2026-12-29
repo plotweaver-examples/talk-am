@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { api, type Entry } from '../api';
 import { EntryCard } from '../components/entry';
 import { PageHead } from '../components/ui';
+import { useApp } from '../context';
 
 function dayLabel(at: number): string {
   const date = new Date(at);
@@ -14,6 +15,7 @@ function dayLabel(at: number): string {
 }
 
 export function History() {
+  const { view } = useApp();
   const [query, setQuery] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -43,9 +45,17 @@ export function History() {
 
   return (
     <div className="narrow">
-      <PageHead title="History">Everything you dictated, kept only on this computer.</PageHead>
+      <PageHead title="History">
+        {
+          {
+            always: 'Everything you dictated, kept only on this computer.',
+            day: 'What you dictated in the last 24 hours, kept only on this computer.',
+            never: 'Talk Am is not keeping your texts. Only a recording it could not write yet shows here.',
+          }[view.settings.keepHistory]
+        }
+      </PageHead>
       <div className="toolbar">
-        <input type="search" placeholder="Search what you said or wrote" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input type="search" aria-label="Search your history" placeholder="Search what you said or wrote" value={query} onChange={(e) => setQuery(e.target.value)} />
         {entries.length > 0 && !query && (
           <button className="text-button danger" onClick={clear} onBlur={() => setConfirmClear(false)}>
             {!confirmClear
@@ -56,7 +66,7 @@ export function History() {
           </button>
         )}
       </div>
-      {groups.length === 0 && <p className="empty">{query ? 'Nothing matches that search.' : 'Nothing yet. Hold your shortcut in any app and talk.'}</p>}
+      {groups.length === 0 && <p className="empty">{query ? 'Nothing matches that search.' : view.settings.keepHistory === 'never' ? 'Nothing is waiting to be written.' : 'Nothing yet. Hold your shortcut in any app and talk.'}</p>}
       {groups.map((group) => (
         <section key={group.day} className="day">
           <h2>{group.day}</h2>

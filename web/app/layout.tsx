@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from 'next';
+import '@fontsource/bricolage-grotesque/400.css';
 import '@fontsource/bricolage-grotesque/700.css';
 import '@fontsource/inter/400.css';
 import '@fontsource/inter/600.css';
 import '@fontsource/outfit/400.css';
 import '@fontsource/outfit/500.css';
 import '@fontsource/outfit/600.css';
+import '@fontsource/space-grotesk/500.css';
 import './globals.css';
 import { Tracker } from '@/components/tracker';
 import { SITE } from '@/lib/site';
@@ -48,7 +50,10 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#F2F4F0',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#fafaf9' },
+    { media: '(prefers-color-scheme: dark)', color: '#061113' },
+  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

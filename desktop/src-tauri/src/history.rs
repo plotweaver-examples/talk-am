@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_ENTRIES: usize = 2000;
@@ -53,6 +54,12 @@ pub struct Entry {
     /// The recording on disk, while there is one.
     #[serde(default)]
     pub recording: Option<u64>,
+    /// The text with its formatting, when it was a snippet that has any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
+    /// When it was written, if that was later than when it was said.
+    #[serde(default)]
+    pub written_at: u64,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -61,6 +68,10 @@ pub struct Totals {
     pub words: u64,
     pub dictations: u64,
     pub seconds: f64,
+    /// Words on each recent day, and how often each language was heard. Only counts, so they
+    /// can stay when the texts are not kept.
+    pub days: BTreeMap<u64, u64>,
+    pub languages: BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -68,6 +79,8 @@ pub struct Totals {
 pub struct History {
     pub entries: Vec<Entry>,
     pub totals: Totals,
+    /// The month and level of the last cost warning, so each is given once.
+    pub alerted: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -90,30 +103,69 @@ pub fn count_words(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
+fn spoken(entry: &Entry) -> bool {
+    entry.kind != Kind::VoiceNote && entry.progress == Progress::Done && entry.seconds > 0.0
+}
+
 impl History {
     /// Adds an entry at the top. Also returns the recordings of entries that fell off the end.
     pub fn add(&mut self, mut entry: Entry) -> (Entry, Vec<u64>) {
         entry.id = self.entries.iter().map(|e| e.id).max().unwrap_or(0) + 1;
-        self.count(&entry);
+        self.tally(&entry);
         self.entries.insert(0, entry.clone());
         let dropped = self.entries.split_off(self.entries.len().min(MAX_ENTRIES));
         (entry, dropped.into_iter().filter_map(|e| e.recording).collect())
     }
 
-    /// Voice notes are other people's words, so they don't count as words you dictated.
-    fn count(&mut self, entry: &Entry) {
-        if entry.kind != Kind::VoiceNote && entry.progress == Progress::Done {
-            self.totals.words += entry.words as u64;
-            self.totals.dictations += 1;
-            self.totals.seconds += entry.seconds;
+    /// Voice notes are other people's words, and a saved command is not speech, so neither
+    /// counts as words you dictated.
+    pub fn tally(&mut self, entry: &Entry) {
+        if !spoken(entry) {
+            return;
         }
+        self.fill_in();
+        self.totals.words += entry.words as u64;
+        self.totals.dictations += 1;
+        self.totals.seconds += entry.seconds;
+        self.count(entry);
+    }
+
+    fn count(&mut self, entry: &Entry) {
+        let day = entry.at / DAY_MS;
+        *self.totals.days.entry(day).or_default() += entry.words as u64;
+        while self.totals.days.len() > 31 {
+            self.totals.days.pop_first();
+        }
+        for code in &entry.languages {
+            *self.totals.languages.entry(code.clone()).or_default() += 1;
+        }
+    }
+
+    /// Older versions counted days and languages from the entries each time.
+    pub fn fill_in(&mut self) {
+        if !self.totals.days.is_empty() {
+            return;
+        }
+        let entries: Vec<Entry> = self.entries.iter().rev().filter(|e| spoken(e)).cloned().collect();
+        entries.iter().for_each(|e| self.count(e));
+    }
+
+    /// Removes texts older than a day, and returns their recordings to delete too. One that is
+    /// still waiting to be written stays.
+    pub fn forget_old(&mut self, now: u64) -> Vec<u64> {
+        let old = |e: &Entry| {
+            matches!(e.progress, Progress::Done | Progress::Cancelled) && now.saturating_sub(e.at.max(e.written_at)) > DAY_MS
+        };
+        let (gone, kept): (Vec<Entry>, Vec<Entry>) = std::mem::take(&mut self.entries).into_iter().partition(old);
+        self.entries = kept;
+        gone.into_iter().filter_map(|e| e.recording).collect()
     }
 
     /// Replaces an entry, as when a recording is written after all. It counts from then on.
     pub fn update(&mut self, entry: &Entry) {
         let Some(index) = self.entries.iter().position(|e| e.id == entry.id) else { return };
         if self.entries[index].progress != Progress::Done {
-            self.count(entry);
+            self.tally(entry);
         }
         self.entries[index] = entry.clone();
     }
@@ -164,19 +216,13 @@ impl History {
     pub fn stats(&self, now: u64) -> Stats {
         let today = now / DAY_MS;
         let mut days = vec![0u64; 14];
-        let mut languages: Vec<(String, u64)> = Vec::new();
-        for entry in self.entries.iter().filter(|e| e.kind != Kind::VoiceNote && e.progress == Progress::Done) {
-            let age = today.saturating_sub(entry.at / DAY_MS);
+        for (day, words) in &self.totals.days {
+            let age = today.saturating_sub(*day);
             if age < 14 {
-                days[13 - age as usize] += entry.words as u64;
-            }
-            for code in &entry.languages {
-                match languages.iter_mut().find(|(c, _)| c == code) {
-                    Some((_, n)) => *n += 1,
-                    None => languages.push((code.clone(), 1)),
-                }
+                days[13 - age as usize] += words;
             }
         }
+        let mut languages: Vec<(String, u64)> = self.totals.languages.clone().into_iter().collect();
         languages.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
         let minutes_spoken = self.totals.seconds / 60.0;
         let typing_minutes = self.totals.words as f64 / TYPING_WPM;
@@ -223,7 +269,7 @@ mod tests {
         assert!((stats.words_per_minute - 160.0).abs() < 1e-9);
         assert_eq!(stats.last_14_days[13], 80);
         assert_eq!(stats.last_14_days[12], 40);
-        assert_eq!(stats.languages[0], ("pcm".into(), 2));
+        assert!(stats.languages.contains(&("pcm".into(), 2)));
     }
 
     #[test]
@@ -233,6 +279,31 @@ mod tests {
         history.clear();
         assert!(history.search("").is_empty());
         assert_eq!(history.stats(0).words, 2);
+    }
+
+    #[test]
+    fn forgets_old_texts_but_not_counts_or_unwritten_words() {
+        let mut history = History::default();
+        let now = 30 * DAY_MS;
+        history.add(entry(now - 2 * DAY_MS, "old words here", 3.0));
+        history.add(Entry { recording: Some(7), progress: Progress::Waiting, ..entry(now - 3 * DAY_MS, "", 3.0) });
+        history.add(Entry { recording: Some(8), progress: Progress::Cancelled, ..entry(now - 3 * DAY_MS, "", 3.0) });
+        history.add(Entry { written_at: now - 5, ..entry(now - 4 * DAY_MS, "written late", 3.0) });
+        history.add(entry(now, "new", 3.0));
+        assert_eq!(history.forget_old(now), vec![8]);
+        assert_eq!(history.entries.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(), vec!["new", "written late", ""]);
+        assert_eq!(history.stats(now).last_14_days[11], 3, "the bars stay");
+        assert_eq!(history.stats(now).words, 6);
+    }
+
+    #[test]
+    fn counts_from_older_versions_are_worked_out_once() {
+        let mut history = History { entries: vec![entry(5 * DAY_MS, "one two", 2.0)], ..History::default() };
+        history.totals.words = 2;
+        history.fill_in();
+        history.add(entry(5 * DAY_MS, "three", 2.0));
+        assert_eq!(history.stats(5 * DAY_MS).last_14_days[13], 3);
+        assert_eq!(history.stats(5 * DAY_MS).languages, vec![("en".to_string(), 2), ("pcm".to_string(), 2)]);
     }
 
     #[test]

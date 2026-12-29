@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Keycaps, TalkKeys } from './components/ui';
 import { useApp } from './context';
+import { Commands } from './pages/commands';
 import { Dictionary } from './pages/dictionary';
 import { History } from './pages/history';
 import { Home } from './pages/home';
@@ -10,6 +11,7 @@ import { Snippets } from './pages/snippets';
 import { Styles } from './pages/styles';
 import { VoiceNotes } from './pages/voice-notes';
 import { Write } from './pages/write';
+import { PlotWeaverLockup } from './components/plotweaver-brand';
 
 const PAGES = [
   { id: 'home', label: 'Home' },
@@ -18,6 +20,7 @@ const PAGES = [
   { id: 'notes', label: 'Voice notes' },
   { id: 'dictionary', label: 'Dictionary' },
   { id: 'snippets', label: 'Snippets' },
+  { id: 'commands', label: 'Commands' },
   { id: 'styles', label: 'Styles' },
   { id: 'settings', label: 'Settings' },
 ] as const;
@@ -35,11 +38,11 @@ export function App() {
       <aside className="sidebar">
         <div className="drag" data-tauri-drag-region />
         <p className="wordmark">
-          Talk <span>Am</span>
+          <PlotWeaverLockup name="Talk Am" />
         </p>
-        <nav>
+        <nav aria-label="Pages">
           {PAGES.map((p) => (
-            <button key={p.id} className={page === p.id ? 'nav on' : 'nav'} onClick={() => setPage(p.id)}>
+            <button key={p.id} className={page === p.id ? 'nav on' : 'nav'} aria-current={page === p.id ? 'page' : undefined} onClick={() => setPage(p.id)}>
               {p.label}
             </button>
           ))}
@@ -61,6 +64,7 @@ export function App() {
         {page === 'notes' && <VoiceNotes />}
         {page === 'dictionary' && <Dictionary />}
         {page === 'snippets' && <Snippets />}
+        {page === 'commands' && <Commands />}
         {page === 'styles' && <Styles />}
         {page === 'settings' && <SettingsPage />}
       </main>

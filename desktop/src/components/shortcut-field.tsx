@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
-import { shortcutFrom } from '../keys';
+import { keycaps, shortcutFrom } from '../keys';
 import { Keycaps } from './ui';
 
 export function ShortcutField({
   value,
   platform,
+  label,
   onChange,
 }: {
   value: string;
   platform: string;
+  label: string;
   onChange: (shortcut: string) => Promise<void>;
 }) {
   const [recording, setRecording] = useState(false);
@@ -32,8 +34,20 @@ export function ShortcutField({
   }, [recording, onChange]);
 
   return (
-    <button className={recording ? 'shortcut recording' : 'shortcut'} onClick={() => setRecording(true)}>
-      {recording ? <span>Press the new shortcut…</span> : <Keycaps shortcut={value} platform={platform} />}
+    <button
+      type="button"
+      className={recording ? 'shortcut recording' : 'shortcut'}
+      aria-label={`${label}: ${value ? keycaps(value, platform).join(' ') : 'none'}. Press to change.`}
+      onClick={() => setRecording(true)}
+      onBlur={() => setRecording(false)}
+    >
+      {recording ? (
+        <span role="status">Press the new shortcut…</span>
+      ) : value ? (
+        <Keycaps shortcut={value} platform={platform} />
+      ) : (
+        <span>Choose keys</span>
+      )}
     </button>
   );
 }

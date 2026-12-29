@@ -4,7 +4,7 @@ use talkam_core::WriteIn;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri::{AppHandle, Manager, Wry};
 
 const TRAY_ID: &str = "talk-am";
 const WRITE_IN: [(WriteIn, &str); 6] = [
@@ -49,13 +49,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 "quit" => app.exit(0),
                 _ => {
                     if let Some(index) = id.strip_prefix("write:").and_then(|i| i.parse::<usize>().ok()) {
-                        let state = app.state::<AppState>();
-                        let mut settings = state.settings();
-                        settings.write_in = WRITE_IN[index].0;
-                        if state.save_settings(settings.clone()).is_ok() {
-                            let _ = app.emit("settings", settings);
-                        }
-                        refresh(app);
+                        crate::flow::write_in(app, WRITE_IN[index].0);
                     }
                 }
             }

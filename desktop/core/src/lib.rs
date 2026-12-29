@@ -8,6 +8,7 @@ mod error;
 mod languages;
 mod live;
 mod model;
+mod ogg;
 mod pipeline;
 mod plotweaver;
 mod prompts;
@@ -21,11 +22,15 @@ pub use error::Error;
 pub use languages::{Language, WriteIn};
 pub use live::{transcribe_live, LiveText};
 pub use model::{list_models, Model, Provider, PROVIDERS};
-pub use pipeline::{command, dictate, write_document, Command, Dictation, DictationInput, DocumentChange, DocumentInput, Replacement};
-pub use plotweaver::{Plotweaver, Transcript};
+pub use ogg::encode_ogg;
+pub use pipeline::{
+    command, dictate, write_document, Cleanup, Command, CommandInput, Dictation, DictationInput, DocumentChange, DocumentInput, Replacement,
+};
+pub use plotweaver::{Plotweaver, Transcript, Usage};
 pub use speech::{guess_language, read_aloud, READ_LIMIT};
-pub use snippets::{match_snippet, Snippet};
-pub use styles::{style_for_app, AppStyle, Style};
+pub use snippets::{match_command, match_snippet, SavedCommand, Snippet};
+pub use styles::{is_blocked, place, style_for_app, AppStyle, Style};
+pub use words::{corrections, Dictionary, Learned};
 pub use wav::{encode_wav, pcm_bytes, pcm_samples, split_at_pauses, Resampler, SAMPLE_RATE};
 
 pub type Result<T> = std::result::Result<T, Error>;

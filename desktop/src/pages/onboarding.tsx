@@ -5,6 +5,7 @@ import { KeyField } from '../components/key-field';
 import { ModelSettings } from '../components/model-settings';
 import { TalkKeys } from '../components/ui';
 import { useApp } from '../context';
+import { PlotWeaverLockup } from '../components/plotweaver-brand';
 
 type Step = 'welcome' | 'plotweaver' | 'model' | 'typing' | 'try';
 
@@ -28,7 +29,7 @@ export function Onboarding() {
       {step === 'welcome' && (
         <section className="ob">
           <p className="wordmark big">
-            Talk <span>Am</span>
+            <PlotWeaverLockup name="Talk Am" />
           </p>
           <h1>Talk the way you talk.</h1>
           <p className="ob-lede">

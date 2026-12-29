@@ -35,16 +35,25 @@ jobs:
           workspaces: desktop
       - run: npm ci
         working-directory: desktop
+      # Installed copies only accept updates signed with this key. Without it the build is the
+      # same, and only the update files are left out.
+      - if: env.KEY != ''
+        shell: bash
+        run: echo "UPDATER=--config src-tauri/updater.conf.json" >> "$GITHUB_ENV"
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: desktop
           tagName: ${{ github.ref_name }}
           releaseName: Talk Am ${{ github.ref_name }}
           releaseBody: Download Talk-Am-mac.dmg for any Mac, Talk-Am-windows-setup.exe for Windows, or talk-am-chrome.zip for the Chrome extension.
           releaseDraft: true
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ env.UPDATER }}
 
   # The website links to these names, so they stay the same from one version to the next.
   stable-names:
@@ -57,6 +66,21 @@ jobs:
           gh release download "$TAG" --repo "$REPO" --pattern '*_universal.dmg' --output Talk-Am-mac.dmg
           gh release download "$TAG" --repo "$REPO" --pattern '*-setup.exe' --output Talk-Am-windows-setup.exe
           gh release upload "$TAG" Talk-Am-mac.dmg Talk-Am-windows-setup.exe --repo "$REPO" --clobber
+
+          # What installed copies read to find a new version. The links are to the public repo,
+          # where these files are copied when the release goes out.
+          gh release download "$TAG" --repo "$REPO" --pattern '*.sig' --dir signatures || exit 0
+          gh release download "$TAG" --repo "$REPO" --pattern '*.app.tar.gz' --output Talk-Am-mac.app.tar.gz
+          version=$(basename "$(ls signatures/*-setup.exe.sig)" | sed -E 's/.*_([0-9]+\.[0-9]+\.[0-9]+)_.*/\1/')
+          files="https://github.com/plotweaver-examples/talk-am/releases/download/v$version"
+          jq -n --arg version "$version" --arg files "$files" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --rawfile mac "$(ls signatures/*.app.tar.gz.sig)" --rawfile windows "$(ls signatures/*-setup.exe.sig)" '
+              { url: ($files + "/Talk-Am-mac.app.tar.gz"), signature: $mac } as $macos |
+              { version: $version, pub_date: $date, platforms: {
+                  "darwin-aarch64": $macos,
+                  "darwin-x86_64": $macos,
+                  "windows-x86_64": { url: ($files + "/Talk-Am-windows-setup.exe"), signature: $windows } } }' > latest.json
+          gh release upload "$TAG" Talk-Am-mac.app.tar.gz latest.json --repo "$REPO" --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}

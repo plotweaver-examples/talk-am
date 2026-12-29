@@ -1,5 +1,5 @@
 use serde_json::json;
-use talkam_core::{command, dictate, DictationInput, Model, Plotweaver, Snippet, Style, WriteIn};
+use talkam_core::{command, dictate, Cleanup, CommandInput, DictationInput, Dictionary, SavedCommand, Model, Plotweaver, Snippet, Style, WriteIn};
 use wiremock::matchers::{body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -44,7 +44,11 @@ async fn anthropic_replies(server: &MockServer, must_contain: &str, reply: &str)
 }
 
 fn input(write_in: WriteIn) -> DictationInput {
-    DictationInput { audio: vec![0; 100], heard: None, write_in, words: vec!["Adaeze".into()], snippets: vec![], style: Style::Casual }
+    DictationInput { audio: vec![0; 100], heard: None, write_in, dictionary: vec!["Adaeze".to_string()].into(), snippets: vec![], style: Style::Casual, cleanup: Cleanup::Clean }
+}
+
+fn spoken(selection: Option<String>) -> CommandInput {
+    CommandInput { audio: vec![0; 100], selection, ..CommandInput::default() }
 }
 
 #[tokio::test]
@@ -86,7 +90,7 @@ async fn types_a_snippet_without_a_model() {
     let server = MockServer::start().await;
     let pw = plotweaver(&server, "My account details.", "en", &["en"]).await;
     let mut request = input(WriteIn::Spoken);
-    request.snippets = vec![Snippet { trigger: "my account details".into(), text: "GTBank 0123456789".into() }];
+    request.snippets = vec![Snippet { trigger: "my account details".into(), text: "GTBank 0123456789".into(), rich: false }];
 
     let result = dictate(request, &pw, &anthropic(&server)).await.unwrap();
     assert_eq!(result.text, "GTBank 0123456789");
@@ -141,7 +145,7 @@ async fn command_translates_the_selection_with_plotweaver() {
     anthropic_replies(&server, "selected_text", r#"{"translate_from":"en","translate_to":"yo","text":"Good morning"}"#).await;
     translations(&server, "en", "yo", "Ẹ kú àárọ̀").await;
 
-    let result = command(&[0; 100], None, Some("Good morning".into()), &[], &pw, &anthropic(&server)).await.unwrap();
+    let result = command(spoken(Some("Good morning".into())), &pw, &anthropic(&server)).await.unwrap();
     assert_eq!(result.text, "Ẹ kú àárọ̀");
     assert_eq!(result.instruction, "translate am to Yorùbá");
 }
@@ -152,7 +156,7 @@ async fn command_rewrites_the_selection() {
     let pw = plotweaver(&server, "make it formal", "en", &["en"]).await;
     anthropic_replies(&server, "make it formal", r#"{"translate_from":null,"translate_to":null,"text":"Could you send it today?"}"#).await;
 
-    let result = command(&[0; 100], None, Some("send am today".into()), &[], &pw, &anthropic(&server)).await.unwrap();
+    let result = command(spoken(Some("send am today".into())), &pw, &anthropic(&server)).await.unwrap();
     assert_eq!(result.text, "Could you send it today?");
 }
 
@@ -160,7 +164,7 @@ async fn command_rewrites_the_selection() {
 async fn command_needs_a_model() {
     let server = MockServer::start().await;
     let pw = plotweaver(&server, "make it formal", "en", &["en"]).await;
-    let error = command(&[0; 100], None, None, &[], &pw, &Model::None).await.unwrap_err();
+    let error = command(spoken(None), &pw, &Model::None).await.unwrap_err();
     assert!(error.to_string().contains("needs a model"));
 }
 
@@ -204,7 +208,7 @@ async fn sends_whatsapp_notes_as_ogg() {
         .mount(&server)
         .await;
     let pw = Plotweaver::with_base_url("pw-key", format!("{}/v1", server.uri())).unwrap();
-    let heard = pw.transcribe_file(vec![1, 2, 3], "note.opus", &[]).await.unwrap();
+    let heard = pw.transcribe_file(vec![1, 2, 3], "note.opus", &Dictionary::default()).await.unwrap();
     assert_eq!(heard.text, "I don reach");
     assert_eq!(heard.languages, vec!["pcm"]);
 }
@@ -214,7 +218,7 @@ fn document(body: &str) -> talkam_core::DocumentInput {
         audio: vec![0; 100],
         heard: None,
         write_in: WriteIn::Spoken,
-        words: vec![],
+        dictionary: Dictionary::default(),
         snippets: vec![],
         style: Style::Draft,
         title: String::new(),
@@ -272,7 +276,7 @@ async fn sends_the_whole_dictionary() {
     let pw = Plotweaver::with_base_url("pw-key", format!("{}/v1", server.uri())).unwrap();
     let mut words: Vec<String> = (0..100).map(|i| format!("Name{i}")).collect();
     words.push("a phrase that is far too long to be a word".into());
-    assert_eq!(pw.transcribe_file(vec![1, 2, 3], "note.ogg", &words).await.unwrap().text, "Name99 don come");
+    assert_eq!(pw.transcribe_file(vec![1, 2, 3], "note.ogg", &words.into()).await.unwrap().text, "Name99 don come");
 }
 
 #[tokio::test]
@@ -286,7 +290,7 @@ async fn a_long_recording_goes_up_in_parts() {
         .await;
     let pw = Plotweaver::with_base_url("pw-key", format!("{}/v1", server.uri())).unwrap();
     let eleven_minutes = vec![0i16; 16_000 * 60 * 11];
-    let heard = pw.transcribe(&eleven_minutes, &[]).await.unwrap();
+    let heard = pw.transcribe(&eleven_minutes, &Dictionary::default()).await.unwrap();
     assert_eq!(heard.text, "one part. one part. one part.");
 }
 
@@ -335,7 +339,85 @@ async fn a_broken_reply_never_reaches_the_document() {
 #[tokio::test]
 async fn no_internet_is_told_apart_from_other_errors() {
     let pw = Plotweaver::with_base_url("pw-key", "http://127.0.0.1:9/v1").unwrap();
-    let error = pw.transcribe(&[0; 100], &[]).await.unwrap_err();
+    let error = pw.transcribe(&[0; 100], &Dictionary::default()).await.unwrap_err();
     assert!(error.is_offline());
     assert!(!pw.reachable().await);
+}
+
+#[tokio::test]
+async fn exact_uses_no_model_and_polished_asks_for_more() {
+    let server = MockServer::start().await;
+    let pw = plotweaver(&server, "ehm I go come, I go come tomorrow", "pcm", &["pcm"]).await;
+    let exact = DictationInput { cleanup: Cleanup::Exact, ..input(WriteIn::Spoken) };
+    let result = dictate(exact, &pw, &anthropic(&server)).await.unwrap();
+    assert_eq!(result.text, "ehm I go come, I go come tomorrow");
+    assert_eq!(server.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/v1/messages").count(), 0);
+
+    anthropic_replies(&server, "asked for polished writing", "I go come tomorrow.").await;
+    let polished = DictationInput { cleanup: Cleanup::Polished, ..input(WriteIn::Spoken) };
+    assert_eq!(dictate(polished, &pw, &anthropic(&server)).await.unwrap().text, "I go come tomorrow.");
+}
+
+#[tokio::test]
+async fn an_answer_is_never_typed_in_place_of_the_words() {
+    let server = MockServer::start().await;
+    let pw = plotweaver(&server, "how do I cook jollof rice", "en", &["en"]).await;
+    anthropic_replies(&server, "speech", &"First wash the rice well and then ".repeat(8)).await;
+    let result = dictate(input(WriteIn::Spoken), &pw, &anthropic(&server)).await.unwrap();
+    assert_eq!(result.text, "how do I cook jollof rice");
+}
+
+#[tokio::test]
+async fn a_word_heard_the_way_it_sounds_is_spelled_right() {
+    let server = MockServer::start().await;
+    let pw = plotweaver(&server, "tell oluwa ni shola", "pcm", &["pcm"]).await;
+    let dictionary = Dictionary {
+        words: vec!["Oluwanishola".into()],
+        sounds: [("Oluwanishola".to_string(), vec!["oluwa ni shola".to_string()])].into(),
+    };
+    let request = DictationInput { dictionary, ..input(WriteIn::Spoken) };
+    assert_eq!(dictate(request, &pw, &Model::None).await.unwrap().text, "tell Oluwanishola");
+    let sent = server.received_requests().await.unwrap();
+    assert!(String::from_utf8_lossy(&sent[0].body).contains("Oluwanishola|oluwa ni shola"));
+}
+
+#[tokio::test]
+async fn data_saver_sends_small_files() {
+    let server = MockServer::start().await;
+    let pw = plotweaver(&server, "hello", "en", &["en"]).await;
+    let sound = vec![1000i16; 16_000 * 10];
+    pw.transcribe(&sound, &Dictionary::default()).await.unwrap();
+    pw.saving_data(true).transcribe(&sound, &Dictionary::default()).await.unwrap();
+    let sent = server.received_requests().await.unwrap();
+    let find = |body: &[u8], what: &[u8]| body.windows(what.len()).any(|w| w == what);
+    assert!(find(&sent[0].body, b"RIFF") && find(&sent[0].body, b"speech.wav"));
+    assert!(find(&sent[1].body, b"OpusHead") && find(&sent[1].body, b"speech.ogg"));
+    assert!(sent[1].body.len() * 8 < sent[0].body.len());
+}
+
+#[tokio::test]
+async fn a_saved_command_runs_by_its_name() {
+    let server = MockServer::start().await;
+    let pw = plotweaver(&server, "Make it formal.", "en", &["en"]).await;
+    anthropic_replies(&server, "Rewrite this for a bank manager", r#"{"text":"Good morning, sir."}"#).await;
+    let saved = SavedCommand { name: "make it formal".into(), instruction: "Rewrite this for a bank manager".into(), shortcut: String::new() };
+    let request = CommandInput { saved: vec![saved], ..spoken(Some("how far".into())) };
+    assert_eq!(command(request, &pw, &anthropic(&server)).await.unwrap().text, "Good morning, sir.");
+}
+
+#[tokio::test]
+async fn reads_what_the_account_used() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/usage/summary"))
+        .and(header("X-API-Key", "pw-key"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "currency": "USD", "start": "2026-12-01", "end": "2026-12-27",
+            "totals": { "requests": 12, "units": { "characters": 300.0, "audio_seconds": 1200.5, "voices": 0 }, "cost": 1.25 },
+        })))
+        .mount(&server)
+        .await;
+    let pw = Plotweaver::with_base_url("pw-key", format!("{}/v1", server.uri())).unwrap();
+    let usage = pw.usage("2026-12-01", "2026-12-27").await.unwrap();
+    assert_eq!((usage.requests, usage.audio_seconds, usage.cost, usage.currency.as_str()), (12, 1200.5, 1.25, "USD"));
 }

@@ -4,9 +4,43 @@ export type Language = 'en' | 'pcm' | 'yo' | 'ha' | 'ig';
 export type WriteIn = 'spoken' | Language;
 export type Style = 'casual' | 'polished' | 'technical' | 'plain';
 
+export type Cleanup = 'exact' | 'clean' | 'polished';
+export type KeepHistory = 'always' | 'day' | 'never';
+export type Place = 'topLeft' | 'top' | 'topRight' | 'bottomLeft' | 'bottom' | 'bottomRight';
+
 export interface Snippet {
   trigger: string;
   text: string;
+  /** Has bold, links or lists. Without this every character is typed as it was saved. */
+  rich: boolean;
+}
+
+export interface SavedCommand {
+  name: string;
+  instruction: string;
+  /** Empty when it is only run by voice. */
+  shortcut: string;
+}
+
+/** A name or spelling the person fixed, which can be remembered. */
+export interface Learned {
+  word: string;
+  /** What had been written instead, when it is safe to always replace. */
+  heard: string | null;
+}
+
+export interface Usage {
+  requests: number;
+  audioSeconds: number;
+  characters: number;
+  cost: number;
+  currency: string;
+}
+
+export interface Include {
+  id: number;
+  text: boolean;
+  sound: boolean;
 }
 
 export interface AppStyle {
@@ -44,6 +78,10 @@ export interface Settings {
   baseUrl: string;
   writeIn: WriteIn;
   words: string[];
+  /** How some of those words sound, for when they are heard wrongly. */
+  soundsLike: Record<string, string[]>;
+  cleanup: Cleanup;
+  commands: SavedCommand[];
   snippets: Snippet[];
   appStyles: AppStyle[];
   stylesByApp: boolean;
@@ -52,12 +90,20 @@ export interface Settings {
   commandShortcut: string;
   readShortcut: string;
   pasteShortcut: string;
+  swapShortcut: string;
   readIn: Language;
   liveWords: boolean;
   sounds: boolean;
   /** Microphones in the order to use them. Empty means the computer's default. */
   microphones: string[];
   keepRecordings: boolean;
+  dataSaver: boolean;
+  keepHistory: KeepHistory;
+  blockedApps: string[];
+  pill: Place;
+  autoUpdate: boolean;
+  /** 0 is off. */
+  monthlyAlert: number;
 }
 
 export interface Provider {
@@ -80,6 +126,9 @@ export interface View {
   globeKeyBusy: boolean;
   shortcutError: string | null;
   version: string;
+  /** A newer version that is downloaded and can be installed now. */
+  updateReady: string | null;
+  updatesItself: boolean;
 }
 
 export interface Entry {
@@ -144,6 +193,17 @@ export const api = {
   models: () => invoke<string[]>('models'),
   history: (query: string) => invoke<Entry[]>('history', { query }),
   stats: () => invoke<Stats>('stats'),
+  fixEntry: (id: number, text: string) => invoke<Learned[]>('fix_entry', { id, text }),
+  learned: (before: string, after: string) => invoke<Learned[]>('learned', { before, after }),
+  usage: () => invoke<Usage>('usage'),
+  installUpdate: () => invoke<void>('install_update'),
+  pillAreas: (areas: { x: number; y: number; width: number; height: number }[]) => invoke<void>('pill_areas', { areas }),
+  dragPill: () => invoke<void>('drag_pill'),
+  dropPill: () => invoke<void>('drop_pill'),
+  writeIn: (language: WriteIn) => invoke<void>('write_in', { language }),
+  previewReport: (whatHappened: string, include: Include[]) => invoke<string>('preview_report', { whatHappened, include }),
+  saveReport: (path: string, whatHappened: string, include: Include[]) =>
+    invoke<void>('save_report', { path, whatHappened, include }),
   deleteEntry: (id: number) => invoke<void>('delete_entry', { id }),
   retryEntry: (id: number) => invoke<Entry>('retry_entry', { id }),
   playRecording: (id: number) => invoke<void>('play_recording', { id }),

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { api, LANGUAGE_LABELS, type Entry, type Stats } from '../api';
+import { api, errorText, LANGUAGE_LABELS, type Entry, type Stats } from '../api';
 import type { PageId } from '../app';
 import { EntryCard } from '../components/entry';
 import { Keycaps, TalkKeys } from '../components/ui';
@@ -41,6 +41,8 @@ export function Home({ go }: { go: (page: PageId) => void }) {
   const [recent, setRecent] = useState<Entry[]>([]);
   const [unfinished, setUnfinished] = useState<Entry[]>([]);
 
+  const [updateError, setUpdateError] = useState<string | null>(null);
+
   const load = useCallback(async () => {
     setStats(await api.stats());
     const left = await api.unfinished();
@@ -65,8 +67,22 @@ export function Home({ go }: { go: (page: PageId) => void }) {
       <p className="hero-sub">
         Let go and the words appear where your cursor is. Tap it once to talk hands-free, tap again to stop. Select text
         and hold <Keycaps shortcut={settings.commandShortcut} platform={platform} /> to say what to do with it, or press{' '}
-        <Keycaps shortcut={settings.readShortcut} platform={platform} /> to hear it read aloud. <Keycaps shortcut="Esc" platform={platform} /> cancels.
+        <Keycaps shortcut={settings.readShortcut} platform={platform} /> to hear it read aloud. <Keycaps shortcut="Esc" platform={platform} /> cancels, and{' '}
+        <Keycaps shortcut={settings.swapShortcut} platform={platform} /> swaps the clean text for your exact words.
       </p>
+
+      {view.updateReady && (
+        <div className="notice" role="status">
+          <p>
+            Talk Am {view.updateReady} is ready to install.
+            {platform === 'macos' && ' Your Mac will ask you to allow it to type again, under Accessibility.'}
+            {updateError && <span className="field-error"> {updateError}</span>}
+          </p>
+          <button className="button" onClick={() => void api.installUpdate().catch((e) => setUpdateError(errorText(e)))}>
+            Install and restart
+          </button>
+        </div>
+      )}
 
       {unfinished.length > 0 && (
         <section className="recent" aria-label="Recordings to finish">

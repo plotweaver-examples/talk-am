@@ -1,14 +1,26 @@
 use crate::languages::label_for;
 use crate::plotweaver::chunks;
 use crate::prompts::prompts;
-use crate::words::words_in_speech;
-use crate::{match_snippet, Error, Language, Model, Plotweaver, Result, Snippet, Style, Transcript, WriteIn};
+use crate::{match_command, match_snippet, Dictionary, Error, Language, Model, Plotweaver, Result, SavedCommand, Snippet, Style, Transcript, WriteIn};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Speech longer than this many characters, about four minutes, is written part by part, so a
 /// long dictation never runs out of room in one reply.
 const WRITE_PART_CHARS: usize = 3500;
+
+/// How much the writing model may change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Cleanup {
+    /// The words as heard. No writing model is used.
+    Exact,
+    /// Fillers and false starts out, punctuation in, meaning untouched.
+    #[default]
+    Clean,
+    /// Grammar fixed and sentences made smooth as well.
+    Polished,
+}
 
 #[derive(Default)]
 pub struct DictationInput {
@@ -17,9 +29,10 @@ pub struct DictationInput {
     /// A transcript already made, such as by live transcription. Skips transcribing `audio`.
     pub heard: Option<Transcript>,
     pub write_in: WriteIn,
-    pub words: Vec<String>,
+    pub dictionary: Dictionary,
     pub snippets: Vec<Snippet>,
     pub style: Style,
+    pub cleanup: Cleanup,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -31,6 +44,8 @@ pub struct Dictation {
     pub style: Style,
     /// The trigger, when the speech was a snippet.
     pub snippet: Option<String>,
+    /// The text with its formatting, when it was a snippet that has any.
+    pub html: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -60,7 +75,7 @@ fn system(parts: &[Option<&str>], words: &[String]) -> String {
 pub async fn dictate(input: DictationInput, plotweaver: &Plotweaver, model: &Model) -> Result<Dictation> {
     let heard = match input.heard {
         Some(heard) if !heard.text.is_empty() => heard,
-        _ => plotweaver.transcribe(&input.audio, &input.words).await?,
+        _ => plotweaver.transcribe(&input.audio, &input.dictionary).await?,
     };
     if heard.text.is_empty() {
         return Err(Error::NothingHeard);
@@ -72,14 +87,17 @@ pub async fn dictate(input: DictationInput, plotweaver: &Plotweaver, model: &Mod
         write_in: input.write_in,
         style: input.style,
         snippet,
+        html: None,
     };
     if let Some(snippet) = match_snippet(&heard.text, &input.snippets) {
-        return Ok(done(snippet.text.clone(), Some(snippet.trigger.clone())));
+        return Ok(Dictation { html: snippet.html(), ..done(snippet.plain(), Some(snippet.trigger.clone())) });
     }
+    let model = if input.cleanup == Cleanup::Exact { &Model::None } else { model };
 
     let p = prompts();
     let style = input.style.instruction();
-    let words = words_in_speech(&heard.text, &input.words);
+    let polish = (input.cleanup == Cleanup::Polished).then_some(p.polish.as_str());
+    let words = input.dictionary.in_speech(&heard.text);
     let parts = chunks(&heard.text, WRITE_PART_CHARS);
     let speech = |part: &str| format!("{}\n\n<speech>\n{part}\n</speech>", heard_line(&heard.languages));
     let only = (heard.languages.len() == 1).then(|| heard.languages[0].as_str());
@@ -88,7 +106,7 @@ pub async fn dictate(input: DictationInput, plotweaver: &Plotweaver, model: &Mod
         if model.is_none() {
             return Ok(heard.text.clone());
         }
-        let instructions = system(&[Some(&p.rules), Some(&p.keep_mix), style], &words);
+        let instructions = system(&[Some(&p.rules), Some(&p.keep_mix), style, polish], &words);
         let mut written = Vec::new();
         for part in &parts {
             written.push(or_as_heard(model.complete(&instructions, &speech(part)).await, part)?);
@@ -101,7 +119,7 @@ pub async fn dictate(input: DictationInput, plotweaver: &Plotweaver, model: &Mod
             return tidy().await;
         }
         let main = heard.main.as_deref().and_then(Language::from_code).filter(|l| *l != Language::En);
-        let instructions = system(&[Some(&p.rules), Some(&p.english), style], &words);
+        let instructions = system(&[Some(&p.rules), Some(&p.english), style, polish], &words);
         let mut written = Vec::new();
         for part in &parts {
             let translation = match main {
@@ -139,9 +157,12 @@ pub async fn dictate(input: DictationInput, plotweaver: &Plotweaver, model: &Mod
 const BETWEEN_PARTS: &str = "\n\n";
 
 /// A reply with its end missing is worse than untidied words, so the words are used as heard.
+/// So is one that is far longer than the speech: the model answered it instead of writing it.
 fn or_as_heard(reply: Result<String>, heard: &str) -> Result<String> {
+    let count = |text: &str| text.split_whitespace().count();
     match reply {
         Err(error) if Model::was_cut_off(&error) => Ok(heard.to_owned()),
+        Ok(text) if text.trim().is_empty() || count(&text) > count(heard) * 2 + 15 => Ok(heard.to_owned()),
         other => other,
     }
 }
@@ -159,32 +180,40 @@ fn json_in<T: DeserializeOwned>(reply: &str) -> Option<T> {
     serde_json::from_str(&reply[start..=end]).ok()
 }
 
+#[derive(Default)]
+pub struct CommandInput {
+    pub audio: Vec<i16>,
+    /// The instruction, when it is known already: from live speech, or a saved command.
+    pub heard: Option<Transcript>,
+    pub selection: Option<String>,
+    pub dictionary: Dictionary,
+    /// Commands that can be run by saying their name.
+    pub saved: Vec<SavedCommand>,
+}
+
 /// Applies a spoken instruction to the selected text, or writes what the instruction asks for.
 /// Translations into Nigerian languages go to PlotWeaver.
-pub async fn command(
-    audio: &[i16],
-    heard: Option<Transcript>,
-    selection: Option<String>,
-    words: &[String],
-    plotweaver: &Plotweaver,
-    model: &Model,
-) -> Result<Command> {
+pub async fn command(input: CommandInput, plotweaver: &Plotweaver, model: &Model) -> Result<Command> {
     if model.is_none() {
         return Err(Error::service("Command mode", "it needs a model. Choose one in Settings."));
     }
-    let heard = match heard {
+    let mut heard = match input.heard {
         Some(heard) if !heard.text.is_empty() => heard,
-        _ => plotweaver.transcribe(audio, words).await?,
+        _ => plotweaver.transcribe(&input.audio, &input.dictionary).await?,
     };
     if heard.text.is_empty() {
         return Err(Error::NothingHeard);
     }
-    let selected = selection.filter(|s| !s.trim().is_empty());
+    if let Some(saved) = match_command(&heard.text, &input.saved) {
+        heard.text.clone_from(&saved.instruction);
+    }
+    let selected = input.selection.filter(|s| !s.trim().is_empty());
+    let words = input.dictionary.in_speech(&format!("{} {}", heard.text, selected.as_deref().unwrap_or_default()));
     let prompt = match &selected {
         Some(text) => format!("Instruction: {}\n\n<selected_text>\n{text}\n</selected_text>", heard.text),
         None => format!("Instruction: {}\n\nNothing is selected.", heard.text),
     };
-    let reply = model.complete(&system(&[Some(&prompts().command)], &words_in_speech(&format!("{} {}", heard.text, selected.as_deref().unwrap_or_default()), words)), &prompt).await?;
+    let reply = model.complete(&system(&[Some(&prompts().command)], &words), &prompt).await?;
 
     let text = match json_in::<CommandReply>(&reply) {
         Some(CommandReply { translate_to: Some(to), translate_from, .. }) if selected.is_some() => {
@@ -209,7 +238,7 @@ pub struct DocumentInput {
     pub audio: Vec<i16>,
     pub heard: Option<Transcript>,
     pub write_in: WriteIn,
-    pub words: Vec<String>,
+    pub dictionary: Dictionary,
     pub snippets: Vec<Snippet>,
     pub style: Style,
     pub title: String,
@@ -255,7 +284,7 @@ fn tail(text: &str, max: usize) -> &str {
 pub async fn write_document(input: DocumentInput, plotweaver: &Plotweaver, model: &Model) -> Result<DocumentChange> {
     let heard = match input.heard {
         Some(heard) if !heard.text.is_empty() => heard,
-        _ => plotweaver.transcribe(&input.audio, &input.words).await?,
+        _ => plotweaver.transcribe(&input.audio, &input.dictionary).await?,
     };
     if heard.text.is_empty() {
         return Err(Error::NothingHeard);
@@ -275,16 +304,17 @@ pub async fn write_document(input: DocumentInput, plotweaver: &Plotweaver, model
             audio: Vec::new(),
             heard: Some(heard.clone()),
             write_in: input.write_in,
-            words: input.words,
+            dictionary: input.dictionary,
             snippets: Vec::new(),
             style: input.style,
+            cleanup: Cleanup::Clean,
         };
         let text = dictate(dictation, plotweaver, model).await?.text;
         return Ok(change(None, text, Vec::new()));
     }
 
     let p = prompts();
-    let words = words_in_speech(&heard.text, &input.words);
+    let words = input.dictionary.in_speech(&heard.text);
     let only = (heard.languages.len() == 1).then(|| heard.languages[0].as_str());
     let target = input.write_in.language().filter(|l| only != Some(l.code()));
     let (language, translate_to) = match target {
@@ -315,7 +345,10 @@ pub async fn write_document(input: DocumentInput, plotweaver: &Plotweaver, model
         if let Some(guide) = &guide {
             prompt.push_str(&format!("\n\n<machine_translation>\n{guide}\n</machine_translation>\n\n{}", p.guide));
         }
-        let reply = or_as_heard(model.complete(&instructions, &prompt).await, &part)?;
+        let reply = match model.complete(&instructions, &prompt).await {
+            Err(error) if Model::was_cut_off(&error) => part.clone(),
+            reply => reply?,
+        };
 
         let insert = match json_in::<DocumentReply>(&reply) {
             Some(parsed) => {

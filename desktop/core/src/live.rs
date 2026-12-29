@@ -1,8 +1,8 @@
 //! Live transcription over PlotWeaver's streaming endpoint, so words show up while the
 //! person is still talking.
 
-use crate::plotweaver::{keyterms_to_send, Plotweaver, NAME};
-use crate::{Error, Result, Transcript};
+use crate::plotweaver::{plain_keyterms, Plotweaver, NAME};
+use crate::{Dictionary, Error, Result, Transcript};
 use futures_util::{SinkExt, StreamExt};
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -45,7 +45,7 @@ fn stream_url(base_url: &str) -> String {
 /// missing, so the caller can transcribe the recording instead.
 pub async fn transcribe_live(
     plotweaver: &Plotweaver,
-    keyterms: &[String],
+    dictionary: &Dictionary,
     mut audio: mpsc::Receiver<Vec<u8>>,
     on_text: impl Fn(&LiveText),
 ) -> Result<Transcript> {
@@ -65,7 +65,7 @@ pub async fn transcribe_live(
     let grace = END_GRACE + connecting.elapsed().min(END_TIMEOUT);
     let (mut sink, mut stream) = socket.split();
 
-    let terms = keyterms_to_send(keyterms);
+    let terms = plain_keyterms(dictionary);
     if !terms.is_empty() {
         let configure = serde_json::json!({ "event": "configure", "keyterms": terms, "format": "smart" });
         sink.send(Message::Text(configure.to_string().into())).await.map_err(|_| network())?;
@@ -162,7 +162,7 @@ pub async fn transcribe_live(
     let _ = sink.close().await;
 
     let main = languages.first().cloned();
-    Ok(Transcript { text: finals.join(" ").trim().to_owned(), main, languages })
+    Ok(Transcript { text: dictionary.correct(finals.join(" ").trim()), main, languages })
 }
 
 #[cfg(test)]

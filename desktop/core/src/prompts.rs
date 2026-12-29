@@ -12,6 +12,8 @@ pub struct Prompts {
     pub english: String,
     pub guide: String,
     pub spelling: String,
+    /// For people who want their writing polished, not only cleaned up.
+    pub polish: String,
     pub styles: Styles,
     pub command: String,
     pub document: String,

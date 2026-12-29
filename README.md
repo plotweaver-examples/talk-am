@@ -18,12 +18,17 @@ Try it at [talk-am.sholajegede.com](https://talk-am.sholajegede.com). It is free
 - **Your microphones, in your order.** Pick which one to use first. If you unplug it while talking, the next one takes over, and Talk Am tells you when it can't hear you.
 - **A space for long writing.** Journal entries, drafts of books and posts, lesson or sermon notes, and letters. Talk for up to twenty minutes at a time and the words go into the document, written for that kind of writing: your own voice in a journal, Yorùbá, Igbo, Hausa and Pidgin lines kept inside English prose in a draft, headings and points in notes. Everything stays on your computer, and you can export it as Markdown or text.
 - **Write it in any of five languages.** Keep your mix as you spoke it, or get the message fully in English, Pidgin, Yorùbá, Hausa or Igbo. PlotWeaver does the translation.
-- **Command mode.** Select text, hold <kbd>Option</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> and say what to do: "make am formal", "shorten this", "translate to Hausa". With nothing selected, it writes what you ask for.
-- **Styles per app.** Casual in WhatsApp and Slack, complete sentences in Mail and Notion, exact words in VS Code and the terminal. Choose your own style for any app.
+- **As much or as little cleaning as you want.** Choose Exact, Clean or Polished on the Styles page. Press <kbd>Option</kbd> <kbd>Shift</kbd> <kbd>X</kbd> (<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>X</kbd> on Windows) after any dictation to swap the clean text for the exact words you said, and again to swap back.
+- **Change language while you talk.** The pill shows the language your text will be written in. Click it to pick another. Drag the pill to any corner and it stays there.
+- **Command mode.** Select text, hold <kbd>Option</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> and say what to do: "make am formal", "shorten this", "translate to Hausa". With nothing selected, it writes what you ask for. Save the ones you use often on the Commands page, and run them with their own keys or by saying their name.
+- **Styles per app and website.** Casual in WhatsApp and Slack, complete sentences in Mail and Notion, exact words in VS Code and the terminal. WhatsApp Web, Gmail and X in your browser count too. Choose your own style for any of them.
 - **Read aloud.** Select any text and press <kbd>Option</kbd> <kbd>Shift</kbd> <kbd>R</kbd> (<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>R</kbd> on Windows) to hear it in English, Pidgin, Yorùbá, Hausa or Igbo. PlotWeaver translates it first when it is written in another language, then reads it in a native voice.
 - **Voice notes.** Drop in a voice note someone sent you, WhatsApp's `.opus` files included, and get it as text in the language you choose.
 - **Live words.** Your words appear above the listening pill while you talk, from PlotWeaver's streaming transcription. If the stream drops, the recording is transcribed in one go instead.
-- **Dictionary and snippets.** Names and brands you say often are passed to PlotWeaver and spelled your way. Up to 1,000 words. Say a snippet's trigger on its own and its saved text is typed, with no model involved.
+- **Dictionary and snippets.** Names and brands you say often are passed to PlotWeaver and spelled your way. Up to 1,000 words. If one is still heard wrongly, say how it sounds. When you fix a name in History or the Write space, Talk Am offers to remember it. Say a snippet's trigger on its own and its saved text is typed, with no model involved: every character as you saved it, or with bold, links and lists if you turn them on.
+- **Data saver.** Sends your voice compressed, about 0.2 MB for each minute you talk instead of about 1.9 MB.
+- **What it costs you.** Settings shows what your PlotWeaver account has used this month, and can warn you before it reaches an amount you choose.
+- **Private when you want it.** Keep your history, keep it for 24 hours or don't keep it. Turn Talk Am off in any app or website, such as your bank.
 - **History and stats, on your computer.** Every dictation is searchable. The home screen shows the words you have dictated, the time you have saved and the languages you mix.
 
 ## Bring your own keys
@@ -39,7 +44,7 @@ Keys go into the system keychain and are only read by the app's Rust side when i
 
 ## Install
 
-Download [`Talk-Am-mac.dmg`](https://github.com/sholajegede/talk-am/releases/latest/download/Talk-Am-mac.dmg), which runs on Apple silicon and Intel Macs with macOS 11 or later, or [`Talk-Am-windows-setup.exe`](https://github.com/sholajegede/talk-am/releases/latest/download/Talk-Am-windows-setup.exe) for 64-bit Windows 10 and 11.
+Download [`Talk-Am-mac.dmg`](https://github.com/plotweaver-examples/talk-am/releases/latest/download/Talk-Am-mac.dmg), which runs on Apple silicon and Intel Macs with macOS 11 or later, or [`Talk-Am-windows-setup.exe`](https://github.com/plotweaver-examples/talk-am/releases/latest/download/Talk-Am-windows-setup.exe) for 64-bit Windows 10 and 11.
 
 ### Opening it the first time
 
@@ -70,6 +75,8 @@ On a computer where you can't install apps, such as a work laptop, a Chromebook 
 
 A recording stays on your computer only until its text is written. It is kept for longer when it could not be written, when you cancel one longer than 10 seconds, or when you turn on **Keep recordings** in Settings, which keeps each one for 14 days. Deleting an entry in History deletes its recording. Talk Am sends sound only to PlotWeaver, to turn it into text.
 
+**Report a problem**, in Settings, makes a file on your computer with only the text and sound you tick, and shows you what it says first. Talk Am does not send it anywhere.
+
 ## Build it yourself
 
 You need Node 22, Rust, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
@@ -82,12 +89,16 @@ npm run tauri dev
 
 `npm run tauri build` makes the installer for your system.
 
+### Updates
+
+Installed copies look for a new version in `latest.json` on the latest release, and only accept files signed with the key whose public half is `plugins.updater.pubkey` in `desktop/src-tauri/tauri.conf.json`. While that is empty, updates are off. Make a key with `npm run tauri signer generate`, put the public half there and the private half in the `TAURI_SIGNING_PRIVATE_KEY` secret of the repository that builds releases.
+
 ## How a dictation is written
 
-1. The app records your microphone at 16 kHz while you hold the shortcut and notes which app is in front.
+1. The app records your microphone at 16 kHz while you hold the shortcut and notes which app is in front. In a browser it reads the window's title to tell which site it is, and keeps only the site's name.
 2. PlotWeaver transcribes it with `format=smart`, so money, times and dates come back as digits. Your dictionary goes in as `keyterms`.
 3. If the whole recording matches a snippet trigger, its text is typed and nothing else runs.
-4. For "As I spoke", or when you only spoke the language you asked for, the model cleans the speech without translating it.
+4. With cleanup set to Exact, the model is skipped. Otherwise, for "As I spoke", or when you only spoke the language you asked for, the model cleans the speech without translating it.
 5. For English, PlotWeaver translates the speech first and the model writes clean English with both in front of it. PlotWeaver's translation can slip where the speaker switched languages, and the speech fixes that.
 6. For Pidgin, Yorùbá, Hausa or Igbo, PlotWeaver translates the clean English into that language.
 7. The text is pasted at your cursor and your clipboard is put back as it was.

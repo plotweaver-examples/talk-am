@@ -12,7 +12,7 @@ import { languageLabel, WRITE_IN, type WriteIn } from '@/lib/languages';
 type Status = 'idle' | 'listening' | 'writing';
 
 const NIGERIAN = new Set(['pcm', 'yo', 'ha', 'ig']);
-const LIME = '#C5FF00';
+const WAVE = '#fafaf9';
 
 function langOf(codes: string[]): string | undefined {
   return codes.find((code) => NIGERIAN.has(code)) ?? codes[0];
@@ -167,7 +167,7 @@ export function Demo() {
           {status === 'idle' && <span className="note-title">Hold to talk</span>}
           {status === 'writing' && <span className="note-title">Writing</span>}
         </span>
-        <Waveform level={level} active={status === 'listening'} color={LIME} />
+        <Waveform level={level} active={status === 'listening'} color={WAVE} />
         <span className="mic" aria-hidden>
           <MicIcon size={24} />
         </span>

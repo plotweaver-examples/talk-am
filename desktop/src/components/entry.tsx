@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { api, errorText, langOf, languageList, type Entry } from '../api';
+import { api, errorText, langOf, languageList, type Entry, type Learned } from '../api';
+import { LearnOffer } from './learn';
 import { togglePlaying, toggleReading, useReading } from '../reading';
 
 const KIND: Record<Entry['kind'], string | null> = {
@@ -81,9 +82,24 @@ function Recorded({ entry, onDelete }: { entry: Entry; onDelete?: (id: number) =
 function Written({ entry, onDelete }: { entry: Entry; onDelete?: (id: number) => void }) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
+  const [fixing, setFixing] = useState<string | null>(null);
+  const [learned, setLearned] = useState<Learned[]>([]);
+  const [problem, setProblem] = useState<string | null>(null);
   const { playing } = useReading();
   const readId = `entry-${entry.id}`;
   const heard = languageList(entry.languages);
+
+  const saveFix = async () => {
+    if (fixing === null) return;
+    setProblem(null);
+    try {
+      setLearned(await api.fixEntry(entry.id, fixing));
+      setFixing(null);
+    } catch (e) {
+      setProblem(errorText(e));
+    }
+  };
+
   return (
     <article className="entry">
       <div className="entry-meta">
@@ -91,9 +107,36 @@ function Written({ entry, onDelete }: { entry: Entry; onDelete?: (id: number) =>
         {entry.app && <span>{entry.kind === 'voicenote' ? entry.app : `in ${entry.app}`}</span>}
         {KIND[entry.kind] && <span className="tag">{KIND[entry.kind]}</span>}
       </div>
-      <p className="entry-text" lang={langOf(entry.languages)}>
-        {entry.text}
-      </p>
+      {fixing === null ? (
+        <p className="entry-text" lang={langOf(entry.languages)}>
+          {entry.text}
+        </p>
+      ) : (
+        <form
+          className="entry-fix"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveFix();
+          }}
+        >
+          <textarea
+            autoFocus
+            rows={Math.min(8, fixing.split('\n').length + 1)}
+            lang={langOf(entry.languages)}
+            aria-label="Fix the text"
+            value={fixing}
+            onChange={(e) => setFixing(e.target.value)}
+          />
+          <button className="button" disabled={!fixing.trim()}>
+            Save
+          </button>
+          <button type="button" className="text-button" onClick={() => setFixing(null)}>
+            Cancel
+          </button>
+        </form>
+      )}
+      {problem && <p className="field-error">{problem}</p>}
+      <LearnOffer found={learned} onDone={(word) => setLearned((all) => all.filter((l) => l.word !== word))} />
       <div className="entry-foot">
         <button className="text-button muted" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
           {entry.kind === 'command' ? 'Instruction' : entry.kind === 'voicenote' ? 'What was said' : 'What you said'}
@@ -114,6 +157,11 @@ function Written({ entry, onDelete }: { entry: Entry; onDelete?: (id: number) =>
           >
             {copied ? 'Copied' : 'Copy'}
           </button>
+          {entry.id > 0 && fixing === null && (
+            <button className="text-button" onClick={() => setFixing(entry.text)}>
+              Fix
+            </button>
+          )}
           {entry.recording !== null && (
             <button className="text-button" onClick={() => void togglePlaying(`recording-${entry.id}`, entry.id)}>
               {playing === `recording-${entry.id}` ? 'Stop' : 'Play recording'}

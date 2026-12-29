@@ -71,7 +71,10 @@ impl Recordings {
     }
 
     pub fn save_meta(&self, meta: &Meta) -> std::io::Result<()> {
-        crate::settings::save(&self.details(meta.id), meta)
+        fs::create_dir_all(&self.dir)?;
+        let mut file = File::create(self.details(meta.id))?;
+        file.write_all(&serde_json::to_vec(meta)?)?;
+        file.sync_data()
     }
 
     /// Replaces the sound with the complete recording, through a temporary file so a crash

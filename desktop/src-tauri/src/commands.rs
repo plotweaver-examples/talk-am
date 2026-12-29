@@ -2,10 +2,12 @@ use crate::documents::{DocKind, Document, WriteTarget};
 use crate::history::{count_words, now_ms, Entry, Kind, Progress, Stats};
 use crate::secrets;
 use crate::settings::Settings;
+use crate::pill::{self, Area};
+use crate::report::{self, About, Include};
 use crate::state::AppState;
-use crate::{flow, holdkey, shortcuts, system, tray};
+use crate::{flow, holdkey, shortcuts, system, tray, updates};
 use serde::Serialize;
-use talkam_core::{dictate, list_models, DictationInput, Model, Plotweaver, Provider, Style, WriteIn, PROVIDERS};
+use talkam_core::{corrections, dictate, list_models, DictationInput, Learned, Model, Plotweaver, Provider, Style, Usage, WriteIn, PROVIDERS};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Serialize)]
@@ -20,6 +22,9 @@ pub struct View {
     globe_key_busy: bool,
     shortcut_error: Option<String>,
     version: String,
+    /// A newer version that is downloaded and can be installed now.
+    update_ready: Option<String>,
+    updates_itself: bool,
 }
 
 fn view(app: &AppHandle, state: &AppState) -> View {
@@ -35,6 +40,8 @@ fn view(app: &AppHandle, state: &AppState) -> View {
         globe_key_busy,
         shortcut_error: state.shortcut_error.lock().unwrap().clone(),
         version: app.package_info().version.to_string(),
+        update_ready: updates::version_ready(app),
+        updates_itself: updates::can_update(app),
     }
 }
 
@@ -51,6 +58,8 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings)
         || previous.command_shortcut != settings.command_shortcut
         || previous.read_shortcut != settings.read_shortcut
         || previous.paste_shortcut != settings.paste_shortcut
+        || previous.swap_shortcut != settings.swap_shortcut
+        || previous.commands != settings.commands
     {
         if let Err(message) = shortcuts::register(&app) {
             state.save_settings(previous)?;
@@ -62,6 +71,9 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings)
         holdkey::set(settings.hold_key);
     }
     tray::refresh(&app);
+    if state.tidy_history() {
+        let _ = app.emit("history", ());
+    }
     let _ = app.emit("settings", &settings);
     Ok(view(&app, &state))
 }
@@ -93,6 +105,87 @@ pub fn history(state: State<AppState>, query: String) -> Vec<Entry> {
 #[tauri::command]
 pub fn stats(state: State<AppState>) -> Stats {
     state.history.lock().unwrap().stats(now_ms())
+}
+
+/// Saves a text the person fixed in the history, and says which names in it could be
+/// remembered.
+#[tauri::command(async)]
+pub fn fix_entry(app: AppHandle, state: State<AppState>, id: u64, text: String) -> Result<Vec<Learned>, String> {
+    let mut entry = state.history.lock().unwrap().get(id).ok_or("This text was deleted.")?;
+    let found = corrections(&entry.text, &text, &state.settings().dictionary());
+    entry.text = text;
+    entry.html = None;
+    state.history.lock().unwrap().update(&entry);
+    state.save_history();
+    let _ = app.emit("history", &entry);
+    Ok(found)
+}
+
+/// The names and spellings the person fixed in a document since it was written.
+#[tauri::command(async)]
+pub fn learned(state: State<AppState>, before: String, after: String) -> Vec<Learned> {
+    corrections(&before, &after, &state.settings().dictionary())
+}
+
+#[tauri::command]
+pub async fn usage() -> Result<Usage, String> {
+    flow::usage_this_month().await
+}
+
+#[tauri::command]
+pub fn install_update(app: AppHandle) -> Result<(), String> {
+    updates::install(&app)
+}
+
+#[tauri::command]
+pub fn pill_areas(state: State<AppState>, areas: Vec<Area>) {
+    state.pill.set_areas(areas);
+}
+
+#[tauri::command]
+pub fn drag_pill(app: AppHandle) {
+    pill::drag(&app);
+}
+
+#[tauri::command(async)]
+pub fn drop_pill(app: AppHandle) {
+    pill::drop_here(&app);
+}
+
+/// The language picked on the pill.
+#[tauri::command(async)]
+pub fn write_in(app: AppHandle, language: WriteIn) {
+    flow::write_in(&app, language);
+    pill::give_back(&app);
+}
+
+fn about(app: &AppHandle, state: &AppState) -> About {
+    let settings = state.settings();
+    let on = |value: bool| if value { "on" } else { "off" };
+    About {
+        version: app.package_info().version.to_string(),
+        system: format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH),
+        settings: format!(
+            "Data saver: {}. Live words: {}. Writing model: {}.",
+            on(settings.data_saver),
+            on(settings.live_words),
+            settings.provider
+        ),
+    }
+}
+
+/// The words of a problem report, to check before saving it.
+#[tauri::command]
+pub fn preview_report(app: AppHandle, state: State<AppState>, what_happened: String, include: Vec<Include>) -> String {
+    report::describe(&what_happened, &about(&app, &state), &state.history.lock().unwrap().entries, &include)
+}
+
+#[tauri::command(async)]
+pub fn save_report(app: AppHandle, state: State<AppState>, path: String, what_happened: String, include: Vec<Include>) -> Result<(), String> {
+    let entries = state.history.lock().unwrap().entries.clone();
+    let words = report::describe(&what_happened, &about(&app, &state), &entries, &include);
+    let file = report::pack(&words, &entries, &include, &state.recordings)?;
+    std::fs::write(path, file).map_err(|e| format!("Could not save the report: {e}"))
 }
 
 #[tauri::command]
@@ -182,11 +275,12 @@ pub async fn transcribe_note(app: AppHandle, path: String) -> Result<Entry, Stri
         .map_err(|_| "Could not open that file.".to_string())?;
 
     let settings = app.state::<AppState>().settings();
+    let dictionary = settings.dictionary();
     let plotweaver = Plotweaver::new(secrets::get(secrets::PLOTWEAVER).unwrap_or_default()).map_err(|e| e.to_string())?;
     let key = secrets::get(&secrets::model_key_name(&settings.provider)).unwrap_or_default();
     let model = Model::from_settings(&settings.provider, &key, &settings.model, &settings.base_url);
 
-    let heard = plotweaver.transcribe_file(audio, &name, &settings.words).await.map_err(|e| e.to_string())?;
+    let heard = plotweaver.transcribe_file(audio, &name, &dictionary).await.map_err(|e| e.to_string())?;
     if heard.text.is_empty() {
         return Err("No speech found in that file.".into());
     }
@@ -194,12 +288,13 @@ pub async fn transcribe_note(app: AppHandle, path: String) -> Result<Entry, Stri
         audio: Vec::new(),
         heard: Some(heard),
         write_in: settings.write_in,
-        words: settings.words.clone(),
+        dictionary,
         snippets: Vec::new(),
         style: Style::Plain,
+        cleanup: settings.cleanup,
     };
     let result = dictate(input, &plotweaver, &model).await.map_err(|e| e.to_string())?;
-    Ok(crate::flow::save(
+    Ok(crate::flow::remember(
         &app,
         Entry {
             at: now_ms(),
@@ -211,6 +306,7 @@ pub async fn transcribe_note(app: AppHandle, path: String) -> Result<Entry, Stri
             app: Some(name),
             ..Entry::default()
         },
+        false,
     ))
 }
 
@@ -229,21 +325,21 @@ pub fn documents(state: State<AppState>) -> Vec<Document> {
     state.documents.lock().unwrap().list()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_document(state: State<AppState>, kind: DocKind, write_in: WriteIn) -> Result<Document, String> {
     let document = state.documents.lock().unwrap().create(kind, write_in);
     state.save_documents()?;
     Ok(document)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_document(state: State<AppState>, document: Document) -> Result<Document, String> {
     let saved = state.documents.lock().unwrap().update(document).ok_or("This document was deleted.")?;
     state.save_documents()?;
     Ok(saved)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_document(state: State<AppState>, id: u64) -> Result<(), String> {
     state.documents.lock().unwrap().delete(id);
     state.save_documents()

@@ -1,5 +1,5 @@
 use crate::wav::{encode_wav, split_at_pauses, SAMPLE_RATE};
-use crate::{Error, Language, Result};
+use crate::{encode_ogg, Dictionary, Error, Language, Result};
 use reqwest::multipart::{Form, Part};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -29,6 +29,19 @@ pub struct Plotweaver {
     client: reqwest::Client,
     key: String,
     base_url: String,
+    /// Sends recordings compressed, for slow or costly data.
+    small: bool,
+}
+
+/// What PlotWeaver says this account used, for everything the key is used for.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Usage {
+    pub requests: u64,
+    pub audio_seconds: f64,
+    pub characters: f64,
+    pub cost: f64,
+    pub currency: String,
 }
 
 #[derive(Deserialize)]
@@ -58,14 +71,22 @@ impl Plotweaver {
             .timeout(Duration::from_secs(60))
             .build()
             .map_err(|_| Error::Network(NAME.into()))?;
-        Ok(Self { client, key: key.trim().to_owned(), base_url: base_url.into() })
+        Ok(Self { client, key: key.trim().to_owned(), base_url: base_url.into(), small: false })
+    }
+
+    pub fn saving_data(self, small: bool) -> Self {
+        Self { small, ..self }
     }
 
     /// Transcribes 16 kHz mono samples. A long recording goes up in parts, cut at pauses.
-    pub async fn transcribe(&self, samples: &[i16], keyterms: &[String]) -> Result<Transcript> {
+    pub async fn transcribe(&self, samples: &[i16], dictionary: &Dictionary) -> Result<Transcript> {
         let mut whole = Transcript::default();
         for part in split_at_pauses(samples, PART_SECONDS * SAMPLE_RATE as usize) {
-            let heard = self.transcribe_file(encode_wav(part), "speech.wav", keyterms).await?;
+            let (sound, name) = match self.small.then(|| encode_ogg(part)).flatten() {
+                Some(sound) => (sound, "speech.ogg"),
+                None => (encode_wav(part), "speech.wav"),
+            };
+            let heard = self.transcribe_file(sound, name, dictionary).await?;
             if heard.text.is_empty() {
                 continue;
             }
@@ -90,7 +111,7 @@ impl Plotweaver {
 
     /// Transcribes an audio file such as a WhatsApp voice note. PlotWeaver takes wav, mp3, m4a,
     /// ogg and flac up to 25 MB; WhatsApp's .opus notes are Ogg files and go up as .ogg.
-    pub async fn transcribe_file(&self, audio: Vec<u8>, file_name: &str, keyterms: &[String]) -> Result<Transcript> {
+    pub async fn transcribe_file(&self, audio: Vec<u8>, file_name: &str, dictionary: &Dictionary) -> Result<Transcript> {
         let (name, mime) = audio_type(file_name);
         // Room for a slow connection: a minute, and a second more for every 16 KB.
         let patience = Duration::from_secs(60 + audio.len() as u64 / 16_384);
@@ -99,7 +120,7 @@ impl Plotweaver {
             .part("file", audio)
             .text("response_format", "json")
             .text("format", "smart");
-        let terms = keyterms_to_send(keyterms);
+        let terms = keyterms(dictionary);
         if !terms.is_empty() {
             form = form.text("keyterms", serde_json::to_string(&terms).expect("strings serialize"));
         }
@@ -125,7 +146,7 @@ impl Plotweaver {
         if languages.is_empty() {
             languages.extend(main.clone());
         }
-        Ok(Transcript { text: parsed.text.trim().to_owned(), main, languages })
+        Ok(Transcript { text: dictionary.correct(parsed.text.trim()), main, languages })
     }
 
     /// Voices one piece of text as a WAV clip.
@@ -144,6 +165,34 @@ impl Plotweaver {
             return Err(Error::from_status(NAME, status, &String::from_utf8_lossy(&body)));
         }
         Ok(body.to_vec())
+    }
+
+    /// What the account used from `start` to `end`, as dates like 2026-12-01.
+    pub async fn usage(&self, start: &str, end: &str) -> Result<Usage> {
+        let response = self
+            .client
+            .get(format!("{}/usage/summary", self.base_url))
+            .query(&[("start", start), ("end", end)])
+            .header("X-API-Key", &self.key)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|_| Error::Network(NAME.into()))?;
+        let status = response.status().as_u16();
+        let body = response.text().await.map_err(|_| Error::Network(NAME.into()))?;
+        if !(200..300).contains(&status) {
+            return Err(Error::from_status(NAME, status, &body));
+        }
+        let value: serde_json::Value = serde_json::from_str(&body).map_err(|_| Error::service(NAME, "unexpected reply."))?;
+        let number = |path: &str| value.pointer(path).and_then(serde_json::Value::as_f64);
+        Ok(Usage {
+            requests: number("/totals/requests").unwrap_or_default() as u64,
+            audio_seconds: number("/totals/units/audio_seconds").unwrap_or_default(),
+            characters: number("/totals/units/characters").unwrap_or_default(),
+            // Without the cost the rest would look like good news that isn't there.
+            cost: number("/totals/cost").ok_or_else(|| Error::service(NAME, "unexpected reply."))?,
+            currency: value["currency"].as_str().unwrap_or("USD").to_owned(),
+        })
     }
 
     pub(crate) fn key(&self) -> &str {
@@ -190,14 +239,28 @@ impl Plotweaver {
     }
 }
 
+fn accepted(term: &str) -> Option<&str> {
+    let term = term.trim();
+    let fits = !term.is_empty() && term.chars().count() <= MAX_KEYTERM_CHARS && term.split_whitespace().count() <= MAX_KEYTERM_WORDS;
+    // A bar would be read as the start of how the word sounds.
+    (fits && !term.contains('|')).then_some(term)
+}
+
 /// The dictionary words PlotWeaver accepts. One it would refuse is left out, so it can't stop
 /// the others from working.
-pub(crate) fn keyterms_to_send(words: &[String]) -> Vec<&str> {
-    words
-        .iter()
-        .map(|w| w.trim())
-        .filter(|w| !w.is_empty() && w.chars().count() <= MAX_KEYTERM_CHARS && w.split_whitespace().count() <= MAX_KEYTERM_WORDS)
-        .take(MAX_KEYTERMS)
+pub(crate) fn plain_keyterms(dictionary: &Dictionary) -> Vec<&str> {
+    dictionary.words.iter().filter_map(|w| accepted(w)).take(MAX_KEYTERMS).collect()
+}
+
+/// The same words with how they sound, as `Lonart|lo nat`. PlotWeaver documents this for
+/// recordings only, so live speech gets the plain words.
+fn keyterms(dictionary: &Dictionary) -> Vec<String> {
+    plain_keyterms(dictionary)
+        .into_iter()
+        .map(|word| {
+            let sound = dictionary.sounds.get(word).and_then(|sounds| sounds.iter().find_map(|s| accepted(s)));
+            sound.map_or_else(|| word.to_owned(), |sound| format!("{word}|{sound}"))
+        })
         .collect()
 }
 
@@ -246,7 +309,18 @@ pub(crate) fn chunks(text: &str, max: usize) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::chunks;
+    use super::{chunks, keyterms, plain_keyterms};
+    use crate::Dictionary;
+
+    #[test]
+    fn sends_how_a_word_sounds_with_recordings() {
+        let dictionary = Dictionary {
+            words: vec!["Lonart".into(), "Adaeze".into(), "a|b".into(), "one two three four five six".into()],
+            sounds: [("Lonart".to_string(), vec!["x".repeat(51), "lo nat".to_string()])].into(),
+        };
+        assert_eq!(keyterms(&dictionary), vec!["Lonart|lo nat", "Adaeze"]);
+        assert_eq!(plain_keyterms(&dictionary), vec!["Lonart", "Adaeze"]);
+    }
 
     #[test]
     fn keeps_sentences_whole() {

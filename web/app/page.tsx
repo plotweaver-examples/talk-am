@@ -4,6 +4,7 @@ import { Playback } from '@/components/landing/playback';
 import { Steps } from '@/components/landing/steps';
 import { Tour } from '@/components/landing/tour';
 import { JsonLd } from '@/components/json-ld';
+import { PlotWeaverLockup } from '@/components/plotweaver-brand';
 import { SITE } from '@/lib/site';
 
 const GITHUB = 'https://github.com/plotweaver-examples/talk-am';
@@ -129,8 +130,8 @@ export default function Page() {
     <div className="site">
       <JsonLd data={STRUCTURED} />
       <header className="nav">
-        <a href="#" className="wordmark" aria-label="Talk Am home">
-          Talk <span className="am">Am</span>
+        <a href="#" className="wordmark" aria-label="Talk Am by PlotWeaver, home">
+          <PlotWeaverLockup name="Talk Am" />
         </a>
         <nav className="nav-links">
           <a href="#who">Who it&apos;s for</a>

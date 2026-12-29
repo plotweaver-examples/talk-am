@@ -3,25 +3,27 @@
 use crate::audio::{MicEvent, MAX_SECONDS};
 use crate::documents::WriteTarget;
 use crate::history::{count_words, now_ms, Entry, Kind, Progress};
+use crate::pill;
 use crate::recordings::{loudest, Meta, Writer};
 use crate::secrets;
+use crate::settings::KeepHistory;
 use crate::shortcuts::sync_escape;
-use crate::state::{AppState, Live, Mode, Session, MIN_SECONDS, SILENT};
+use crate::state::{AppState, Live, Mode, Session, Typed, MIN_SECONDS, SILENT};
 use crate::system::{self, FrontWindow};
+use crate::tray;
 use serde::Serialize;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use talkam_core::{
-    command, dictate, encode_wav, pcm_bytes, read_aloud, style_for_app, transcribe_live, DictationInput, DocumentChange, DocumentInput,
-    Error, Model, Plotweaver, Style, Transcript, SAMPLE_RATE,
+    command, dictate, encode_wav, pcm_bytes, read_aloud, style_for_app, transcribe_live, CommandInput, DictationInput, DocumentChange,
+    DocumentInput, Error, Model, Plotweaver, Style, Transcript, WriteIn, SAMPLE_RATE,
 };
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc::error::TrySendError;
 
 /// A tap shorter than this starts hands-free mode instead of hold-to-talk.
 const TAP: Duration = Duration::from_millis(350);
 const PUMP_EVERY: Duration = Duration::from_millis(50);
-const OVERLAY_BOTTOM_GAP: f64 = 72.0;
 /// How long to wait for the live transcript after letting go before transcribing the recording instead.
 const LIVE_WAIT: Duration = Duration::from_secs(20);
 /// Sound waiting to go out on a slow connection. Past this the live words give up and the
@@ -90,39 +92,15 @@ fn write_status(app: &AppHandle, target: Option<WriteTarget>, status: &'static s
     }
 }
 
-fn show_overlay(app: &AppHandle) {
-    let Some(overlay) = app.get_webview_window("overlay") else { return };
-    let monitor = app
-        .cursor_position()
-        .ok()
-        .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
-        .or_else(|| app.primary_monitor().ok().flatten());
-    if let (Some(monitor), Ok(size)) = (monitor, overlay.outer_size()) {
-        let area = monitor.work_area();
-        let x = area.position.x + (area.size.width as i32 - size.width as i32) / 2;
-        let y = area.position.y + area.size.height as i32
-            - size.height as i32
-            - (OVERLAY_BOTTOM_GAP * monitor.scale_factor()) as i32;
-        let _ = overlay.set_position(PhysicalPosition::new(x, y));
-    }
-    let _ = overlay.show();
-}
-
-fn hide_overlay(app: &AppHandle) {
-    if let Some(overlay) = app.get_webview_window("overlay") {
-        let _ = overlay.hide();
-    }
-}
-
 /// Shows a message in the pill for a few seconds. `state` is "error" or "notice".
 fn say(app: &AppHandle, state: &'static str, mode: Mode, message: String) {
     emit(app, state, mode, false, Some(message));
-    show_overlay(app);
+    pill::show(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(MESSAGE_TIME).await;
         if matches!(*app.state::<AppState>().session.lock().unwrap(), Session::Idle) {
-            hide_overlay(&app);
+            pill::hide(&app);
         }
     });
 }
@@ -133,6 +111,34 @@ fn fail(app: &AppHandle, mode: Mode, message: String) {
 
 fn plotweaver() -> Result<Plotweaver, Error> {
     Plotweaver::new(secrets::get(secrets::PLOTWEAVER).unwrap_or_default())
+}
+
+/// The window in front, or a message in the pill when Talk Am is turned off there.
+fn allowed_window(app: &AppHandle, mode: Mode) -> Result<Option<FrontWindow>, ()> {
+    let window = system::front_window_with_title();
+    match &window {
+        Some(front) if front.is_blocked(&app.state::<AppState>().settings().blocked_apps) => {
+            let place = front.app().unwrap_or_else(|| "this app".into());
+            say(app, "notice", mode, format!("You turned Talk Am off in {place}. Change it in Settings, under Privacy."));
+            Err(())
+        }
+        _ => Ok(window),
+    }
+}
+
+/// Writes in this language from now on, and in the dictation being spoken too.
+pub fn write_in(app: &AppHandle, language: WriteIn) {
+    let state = app.state::<AppState>();
+    if let Session::Recording { meta, target: None, .. } = &mut *state.session.lock().unwrap() {
+        meta.write_in = language;
+        let _ = state.recordings.save_meta(meta);
+    }
+    let mut settings = state.settings();
+    settings.write_in = language;
+    if state.save_settings(settings.clone()).is_ok() {
+        let _ = app.emit("settings", settings);
+    }
+    tray::refresh(app);
 }
 
 pub fn pressed(app: &AppHandle, mode: Mode) {
@@ -190,7 +196,13 @@ fn start(app: &AppHandle, mode: Mode, hands_free: bool, target: Option<WriteTarg
         return;
     }
     let settings = state.settings();
-    let window = if target.is_some() { None } else { system::front_window() };
+    let window = match target {
+        Some(_) => None,
+        None => match allowed_window(app, mode) {
+            Ok(window) => window,
+            Err(()) => return,
+        },
+    };
     let microphone = match state.recorder.start(settings.microphones.clone()) {
         Ok(name) => name,
         Err(message) => return fail(app, mode, message),
@@ -205,13 +217,16 @@ fn start(app: &AppHandle, mode: Mode, hands_free: bool, target: Option<WriteTarg
         selection: None,
     };
     let writer = state.recordings.start(&meta);
+    *state.last_talk.lock().unwrap() = Instant::now();
     *state.session.lock().unwrap() = Session::Recording { mode, started: Instant::now(), hands_free, window, id, meta, target };
     sync_escape(app);
     start_live(app);
     warn(app, writer.is_err().then(|| "Your disk may be full, so this recording can't be saved while you talk.".into()));
+    // The pill offers the language only where it applies: a document has its own.
+    let _ = app.emit_to("overlay", "language", (mode == Mode::Dictate && target.is_none()).then_some(settings.write_in));
     emit(app, "listening", mode, hands_free, None);
     write_status(app, target, "listening");
-    show_overlay(app);
+    pill::show(app);
     pump(app.clone(), id, writer.ok(), microphone);
 }
 
@@ -257,7 +272,7 @@ pub fn dismiss(app: &AppHandle) {
             Session::Idle => return,
             Session::Reading { .. } => (0, Mode::Read, None, false),
             Session::Recording { id, mode, target, .. } => (*id, *mode, *target, true),
-            Session::Working { id, mode, target } => (*id, *mode, *target, false),
+            Session::Working { id, mode, target, .. } => (*id, *mode, *target, false),
         };
         *session = Session::Idle;
         found
@@ -301,7 +316,7 @@ fn end(app: &AppHandle, mode: Mode, target: Option<WriteTarget>) {
     sync_escape(app);
     emit(app, "idle", mode, false, None);
     write_status(app, target, "idle");
-    hide_overlay(app);
+    pill::hide(app);
 }
 
 /// Opens a live transcription when it is turned on, so words show up while the person talks.
@@ -309,13 +324,14 @@ fn start_live(app: &AppHandle) {
     let state = app.state::<AppState>();
     let settings = state.settings();
     let Ok(plotweaver) = plotweaver() else { return };
-    if !settings.live_words {
+    // Live words keep a connection open and send sound uncompressed.
+    if !settings.live_words || settings.data_saver {
         return;
     }
     let (audio, receiver) = tokio::sync::mpsc::channel::<Vec<u8>>(LIVE_BACKLOG);
     let overlay = app.clone();
     let task = tauri::async_runtime::spawn(async move {
-        transcribe_live(&plotweaver, &settings.words, receiver, move |text| {
+        transcribe_live(&plotweaver, &settings.dictionary(), receiver, move |text| {
             let _ = overlay.emit_to("overlay", "live", text.display());
         })
         .await
@@ -432,7 +448,7 @@ pub fn finish(app: &AppHandle) {
         let mut session = state.session.lock().unwrap();
         let Session::Recording { mode, window, id, target, meta, .. } = &*session else { return };
         let found = (*mode, window.clone(), *id, *target, meta.clone());
-        *session = Session::Working { id: found.2, mode: found.0, target: found.3 };
+        *session = Session::Working { id: found.2, mode: found.0, target: found.3, window: found.1.clone() };
         found
     };
     let samples = state.recorder.stop();
@@ -488,11 +504,12 @@ pub fn finish(app: &AppHandle) {
         end(&app, mode, target);
         match result {
             Ok((written, notice)) => {
+                *state.last_talk.lock().unwrap() = Instant::now();
                 let kept = state.settings().keep_recordings;
                 if !kept {
                     state.recordings.delete(id);
                 }
-                save(&app, Entry { at: now_ms(), seconds, recording: kept.then_some(id), ..written });
+                remember(&app, Entry { at: now_ms(), seconds, recording: kept.then_some(id), ..written }, notice.is_some());
                 if let Some(message) = notice {
                     say(&app, "notice", mode, message);
                 }
@@ -548,19 +565,30 @@ async fn write_new(
     if meta.target.is_some() {
         return Ok((entry, None));
     }
-    let (handle, text) = (app.clone(), entry.text.clone());
-    let notice = tauri::async_runtime::spawn_blocking(move || {
+    let notice = put(app, window.clone(), &entry).await;
+    if notice.is_none() && entry.kind == Kind::Dictation {
+        *state.typed.lock().unwrap() = Some(Typed { window, clean: entry.text.clone(), exact: entry.heard.clone(), showing_exact: false });
+    }
+    Ok((entry, notice))
+}
+
+/// Types the text where the person was. Returns a message when it could not go there. The
+/// text exists either way, so that is never a lost dictation.
+async fn put(app: &AppHandle, window: Option<FrontWindow>, entry: &Entry) -> Option<String> {
+    let state = app.state::<AppState>();
+    *state.typed.lock().unwrap() = None;
+    let (handle, text, html) = (app.clone(), entry.text.clone(), entry.html.clone());
+    tauri::async_runtime::spawn_blocking(move || {
         if system::still_in_front(window.as_ref()) {
-            system::paste(&handle, &text).map(|()| None)
+            system::paste(&handle, &text, html.as_deref()).map(|()| None)
         } else {
             system::copy(&text).map(|()| Some("You changed windows, so I copied the text. Paste it where you want it.".to_string()))
         }
     })
     .await
     .map_err(|_| "Could not type the text.".to_string())
-    .and_then(|result| result);
-    // The text exists either way, so a paste that failed is a message, not a lost dictation.
-    Ok((entry, notice.unwrap_or_else(|message| Some(format!("{message} The text is in History.")))))
+    .and_then(|result| result)
+    .unwrap_or_else(|message| Some(format!("{message} The text is in History.")))
 }
 
 /// Turns a recording into text. Speech for a document goes into it here; other text is the
@@ -568,8 +596,9 @@ async fn write_new(
 async fn write(app: &AppHandle, meta: &Meta, samples: &[i16], heard: Option<Transcript>) -> Result<Entry, Problem> {
     let state = app.state::<AppState>();
     let settings = state.settings();
-    let plotweaver = plotweaver()?;
+    let plotweaver = plotweaver()?.saving_data(settings.data_saver);
     let model = model(&settings);
+    let dictionary = settings.dictionary();
     let entry = |kind, text: String, heard, languages| Entry {
         kind,
         words: count_words(&text),
@@ -591,7 +620,7 @@ async fn write(app: &AppHandle, meta: &Meta, samples: &[i16], heard: Option<Tran
             audio: samples.to_vec(),
             heard,
             write_in: target.write_in,
-            words: settings.words,
+            dictionary,
             snippets: settings.snippets,
             style: target.kind.style(),
             title,
@@ -602,7 +631,12 @@ async fn write(app: &AppHandle, meta: &Meta, samples: &[i16], heard: Option<Tran
         return Ok(entry(Kind::Dictation, change.insert, change.heard, change.languages));
     }
     if meta.mode == Mode::Command {
-        let result = command(samples, heard, meta.selection.clone(), &settings.words, &plotweaver, &model).await?;
+        let result = command(
+            CommandInput { audio: samples.to_vec(), heard, selection: meta.selection.clone(), dictionary, saved: settings.commands },
+            &plotweaver,
+            &model,
+        )
+        .await?;
         return Ok(entry(Kind::Command, result.text, result.instruction, result.languages));
     }
     let style = if settings.styles_by_app { style_for_app(meta.app.as_deref(), &settings.app_styles) } else { Style::Plain };
@@ -610,13 +644,14 @@ async fn write(app: &AppHandle, meta: &Meta, samples: &[i16], heard: Option<Tran
         audio: samples.to_vec(),
         heard,
         write_in: meta.write_in,
-        words: settings.words,
+        dictionary,
         snippets: settings.snippets,
         style,
+        cleanup: settings.cleanup,
     };
     let result = dictate(input, &plotweaver, &model).await?;
     let kind = if result.snippet.is_some() { Kind::Snippet } else { Kind::Dictation };
-    Ok(entry(kind, result.text, result.heard, result.languages))
+    Ok(Entry { html: result.html, ..entry(kind, result.text, result.heard, result.languages) })
 }
 
 #[derive(Clone, Serialize)]
@@ -660,6 +695,25 @@ fn keep(app: &AppHandle, id: u64, seconds: f64, progress: Progress, problem: Str
     );
 }
 
+/// Saves a finished text, unless the person chose to keep no history. `must_keep` is for one
+/// that could not be typed, which would be lost otherwise.
+pub fn remember(app: &AppHandle, entry: Entry, must_keep: bool) -> Entry {
+    let state = app.state::<AppState>();
+    if entry.kind != Kind::VoiceNote && !entry.text.is_empty() {
+        *state.last_text.lock().unwrap() = Some((entry.text.clone(), entry.html.clone()));
+    }
+    if must_keep || state.settings().keep_history != KeepHistory::Never {
+        return save(app, entry);
+    }
+    if let Some(recording) = entry.recording {
+        state.recordings.delete(recording);
+    }
+    state.history.lock().unwrap().tally(&entry);
+    state.save_history();
+    let _ = app.emit("history", ());
+    entry
+}
+
 pub fn save(app: &AppHandle, entry: Entry) -> Entry {
     let state = app.state::<AppState>();
     let (saved, dropped) = state.history.lock().unwrap().add(entry);
@@ -698,7 +752,7 @@ pub async fn rewrite(app: &AppHandle, entry_id: u64) -> Result<Entry, String> {
             if !kept {
                 state.recordings.delete(id);
             }
-            entry = Entry { id: entry.id, at: entry.at, seconds: entry.seconds, recording: kept.then_some(id), ..written };
+            entry = Entry { id: entry.id, at: entry.at, seconds: entry.seconds, recording: kept.then_some(id), written_at: now_ms(), ..written };
             Ok(entry.clone())
         }
         // A text that is already there is never replaced by an error.
@@ -762,15 +816,216 @@ pub fn paste_last(app: &AppHandle) {
     if !matches!(*state.session.lock().unwrap(), Session::Idle) {
         return;
     }
-    let Some(text) = state.history.lock().unwrap().last_text() else {
+    let kept = || state.history.lock().unwrap().last_text().map(|text| (text, None));
+    let last = state.last_text.lock().unwrap().clone().or_else(kept);
+    let Some((text, html)) = last else {
         return fail(app, Mode::Dictate, "There is nothing to paste yet.".into());
     };
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(message) = system::paste(&app, &text) {
+        if let Err(message) = system::paste(&app, &text, html.as_deref()) {
             fail(&app, Mode::Dictate, message);
         }
     });
+}
+
+/// Swaps the last text for the exact words that were said, and back again.
+pub fn swap_last(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if !matches!(*state.session.lock().unwrap(), Session::Idle) {
+        return;
+    }
+    // Taken out while it is swapped, so pressing twice quickly does it once.
+    let Some(typed) = state.typed.lock().unwrap().take() else {
+        return say(app, "notice", Mode::Dictate, "Talk first. Then this swaps what I wrote for your exact words.".into());
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let (now, other) = if typed.showing_exact { (&typed.exact, &typed.clean) } else { (&typed.clean, &typed.exact) };
+        let problem = if now.trim() == other.trim() {
+            Some("Those are your exact words already.".to_string())
+        } else if !system::still_in_front(typed.window.as_ref()) {
+            Some("Go back to where I typed it, then press the keys again.".to_string())
+        } else {
+            match system::replace_typed(&app, now, other) {
+                Ok(true) => None,
+                Ok(false) => {
+                    let what = if typed.showing_exact { "the clean text" } else { "your exact words" };
+                    let copied = system::copy(other).is_ok();
+                    Some(if copied {
+                        format!("I couldn't find what I typed, so I copied {what}. Paste it where you want it.")
+                    } else {
+                        "I couldn't find what I typed. Your exact words are in History.".to_string()
+                    })
+                }
+                Err(message) => Some(message),
+            }
+        };
+        let swapped = problem.is_none();
+        let showing_exact = typed.showing_exact != swapped;
+        state.typed.lock().unwrap().get_or_insert(Typed { showing_exact, ..typed });
+        if let Some(message) = problem {
+            say(&app, "notice", Mode::Dictate, message);
+        }
+    });
+}
+
+/// Runs a saved command on the selected text, from its shortcut.
+pub fn run_saved(app: &AppHandle, name: &str) {
+    let state = app.state::<AppState>();
+    let settings = state.settings();
+    let Some(saved) = settings.commands.iter().find(|c| c.name == name).cloned() else { return };
+    if !matches!(*state.session.lock().unwrap(), Session::Idle) {
+        return;
+    }
+    if !system::can_type() {
+        system::ask_to_type();
+        return fail(app, Mode::Command, "Allow Talk Am under Accessibility in System Settings, then try again.".into());
+    }
+    let Ok(window) = allowed_window(app, Mode::Command) else { return };
+    let id = state.next_id();
+    *state.session.lock().unwrap() = Session::Working { id, mode: Mode::Command, target: None, window: window.clone() };
+    sync_escape(app);
+    emit(app, "writing", Mode::Command, false, Some(saved.name.clone()));
+    pill::show(app);
+
+    let handle = app.clone();
+    let worker = tauri::async_runtime::spawn(async move {
+        let app = handle;
+        let result = apply_saved(&app, saved.instruction, window.as_ref()).await;
+        let state = app.state::<AppState>();
+        let notice = match &result {
+            // Checked again here because Esc may have been pressed at the last moment.
+            Ok(entry) if matches!(*state.session.lock().unwrap(), Session::Working { id: active, .. } if active == id) => {
+                put(&app, window, entry).await
+            }
+            _ => None,
+        };
+        {
+            let mut session = state.session.lock().unwrap();
+            if !matches!(*session, Session::Working { id: active, .. } if active == id) {
+                return;
+            }
+            *session = Session::Idle;
+        }
+        state.worker.lock().unwrap().take();
+        end(&app, Mode::Command, None);
+        match result {
+            Ok(entry) => {
+                remember(&app, entry, notice.is_some());
+                if let Some(message) = notice {
+                    say(&app, "notice", Mode::Command, message);
+                }
+            }
+            Err(message) => fail(&app, Mode::Command, message),
+        }
+    });
+    *state.worker.lock().unwrap() = Some(worker);
+}
+
+async fn apply_saved(app: &AppHandle, instruction: String, window: Option<&FrontWindow>) -> Result<Entry, String> {
+    let settings = app.state::<AppState>().settings();
+    let handle = app.clone();
+    let selection = tauri::async_runtime::spawn_blocking(move || system::selected_text(&handle))
+        .await
+        .map_err(|_| "Could not read the selected text.".to_string())??;
+    if selection.is_none() {
+        return Err("Select some text first, then press the keys.".into());
+    }
+    let heard = Transcript { text: instruction, ..Transcript::default() };
+    let input = CommandInput { heard: Some(heard), selection, dictionary: settings.dictionary(), ..CommandInput::default() };
+    let plotweaver = plotweaver().map_err(|e| e.to_string())?;
+    let result = command(input, &plotweaver, &model(&settings)).await.map_err(|e| e.to_string())?;
+    Ok(Entry {
+        at: now_ms(),
+        kind: Kind::Command,
+        words: count_words(&result.text),
+        text: result.text,
+        heard: result.instruction,
+        app: window.and_then(FrontWindow::app),
+        ..Entry::default()
+    })
+}
+
+/// Work that comes round while the app runs: forgetting old texts, and watching the cost.
+pub fn housekeeping(app: AppHandle) {
+    const EVERY: Duration = Duration::from_secs(10 * 60);
+    /// Every sixth time, so once an hour.
+    const COST_EVERY: u32 = 6;
+    tauri::async_runtime::spawn(async move {
+        let mut round = 0u32;
+        loop {
+            let state = app.state::<AppState>();
+            if state.tidy_history() {
+                let _ = app.emit("history", ());
+            }
+            if round % COST_EVERY == 1 {
+                check_cost(&app).await;
+            }
+            round = round.wrapping_add(1);
+            tokio::time::sleep(EVERY).await;
+        }
+    });
+}
+
+/// What PlotWeaver says this account has used since the first of the month.
+pub async fn usage_this_month() -> Result<talkam_core::Usage, String> {
+    let today = day(now_ms());
+    plotweaver().map_err(|e| e.to_string())?.usage(&format!("{}-01", &today[..7]), &today).await.map_err(|e| e.to_string())
+}
+
+/// Warns once when the month's cost gets near the amount the person set, and once when it
+/// gets there.
+async fn check_cost(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let limit = state.settings().monthly_alert;
+    if limit <= 0.0 {
+        return;
+    }
+    let Ok(usage) = usage_this_month().await else { return };
+    let Some(level) = cost_level(usage.cost, limit) else { return };
+    let mark = format!("{} {limit} {level}", &day(now_ms())[..7]);
+    let reached = format!("{} {limit} 100", &day(now_ms())[..7]);
+    {
+        let mut history = state.history.lock().unwrap();
+        if history.alerted == mark || history.alerted == reached {
+            return;
+        }
+        history.alerted = mark;
+    }
+    state.save_history();
+    if matches!(*state.session.lock().unwrap(), Session::Idle) {
+        let spent = format!("{:.2} {}", usage.cost, usage.currency);
+        say(app, "notice", Mode::Dictate, if level == 100 {
+            format!("PlotWeaver has cost {spent} this month. That is the amount you set.")
+        } else {
+            format!("PlotWeaver has cost {spent} this month, close to the amount you set.")
+        });
+    }
+}
+
+fn cost_level(cost: f64, limit: f64) -> Option<u8> {
+    if cost >= limit {
+        Some(100)
+    } else {
+        (cost >= limit * 0.8).then_some(80)
+    }
+}
+
+/// A moment as a date in UTC, like 2026-12-27.
+fn day(ms: u64) -> String {
+    // Howard Hinnant's days-to-date arithmetic, which counts years from 1 March.
+    let days = (ms / 86_400_000) as i64 + 719_468;
+    let era = days / 146_097;
+    let day_of_era = days % 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_from_march = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
+    let month = if month_from_march < 10 { month_from_march + 3 } else { month_from_march - 9 };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// Plays a recording from the history.
@@ -799,8 +1054,12 @@ fn read_pressed(app: &AppHandle) {
                 return;
             }
             Session::Idle => {
+                drop(session);
+                if allowed_window(app, Mode::Read).is_err() {
+                    return;
+                }
                 let id = state.next_id();
-                *session = Session::Reading { id };
+                *state.session.lock().unwrap() = Session::Reading { id };
                 id
             }
             _ => return,
@@ -818,7 +1077,7 @@ fn read_pressed(app: &AppHandle) {
         };
         let language = app.state::<AppState>().settings().read_in;
         emit(&app, "reading", Mode::Read, false, Some(language.label().into()));
-        show_overlay(&app);
+        pill::show(&app);
         if let Err(message) = speak(&app, id, &text, language).await {
             return end_reading(&app, id, Some(message));
         }
@@ -935,6 +1194,21 @@ mod tests {
     use super::*;
 
     const LATER: Duration = Duration::from_secs(3);
+
+    #[test]
+    fn writes_dates() {
+        assert_eq!(day(0), "1970-01-01");
+        assert_eq!(day(1_798_412_400_000), "2026-12-27");
+        assert_eq!(day(1_709_164_800_000), "2024-02-29");
+        assert_eq!(day(1_798_761_600_000), "2027-01-01");
+    }
+
+    #[test]
+    fn warns_near_the_amount_and_at_it() {
+        assert_eq!(cost_level(7.9, 10.0), None);
+        assert_eq!(cost_level(8.0, 10.0), Some(80));
+        assert_eq!(cost_level(10.0, 10.0), Some(100));
+    }
 
     #[test]
     fn warns_when_the_microphone_is_muted_and_stops_when_it_is_not() {

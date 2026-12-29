@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
-import { api, errorText, WRITE_IN, type Doc, type DocChange, type DocKind, type WriteStatus } from '../api';
-import { PageHead, TalkKeys } from '../components/ui';
+import { api, errorText, WRITE_IN, type Doc, type DocChange, type DocKind, type Learned, type WriteStatus } from '../api';
+import { LearnOffer } from '../components/learn';
+import { Choice, PageHead, TalkKeys } from '../components/ui';
 import { useApp } from '../context';
 
 const KINDS: { kind: DocKind; label: string; detail: string; untitled: string }[] = [
@@ -32,7 +33,11 @@ const KINDS: { kind: DocKind; label: string; detail: string; untitled: string }[
   },
 ];
 
-const SAVE_AFTER_MS = 500;
+const SAVE_AFTER_MS = 700;
+/** Saved at least this often while typing goes on, so a power cut takes very little. */
+const SAVE_AT_LEAST_MS = 3000;
+/** After a pause this long, a name that was just fixed can be offered for the dictionary. */
+const LEARN_AFTER_MS = 2500;
 
 function kindOf(kind: DocKind) {
   return KINDS.find((k) => k.kind === kind)!;
@@ -144,15 +149,38 @@ function Editor({ initial, onClose }: { initial: Doc; onClose: () => void }) {
   const caret = useRef<[number, number]>([initial.body.length, initial.body.length]);
   const latest = useRef(doc);
   const timer = useRef<number>(0);
+  const waitingSince = useRef<number | null>(null);
+  /** The document as the last dictation left it. */
+  const spoken = useRef<string | null>(null);
+  const refused = useRef(new Set<string>());
+  const [learned, setLearned] = useState<Learned[]>([]);
 
   const persist = useCallback((next: Doc) => {
     latest.current = next;
     setDoc(next);
     window.clearTimeout(timer.current);
+    const now = Date.now();
+    waitingSince.current ??= now;
+    const wait = Math.max(0, Math.min(SAVE_AFTER_MS, waitingSince.current + SAVE_AT_LEAST_MS - now));
     timer.current = window.setTimeout(() => {
+      waitingSince.current = null;
       api.saveDocument(latest.current).catch((e) => setError(errorText(e)));
-    }, SAVE_AFTER_MS);
+    }, wait);
   }, []);
+
+  // Only text that was spoken teaches it anything: that is where a name was heard wrongly.
+  useEffect(() => {
+    const before = spoken.current;
+    if (before === null || before === doc.body) return;
+    const later = window.setTimeout(() => {
+      spoken.current = doc.body;
+      void api.learned(before, doc.body).then((found) => {
+        const fresh = found.filter((l) => !refused.current.has(l.word));
+        if (fresh.length) setLearned(fresh);
+      });
+    }, LEARN_AFTER_MS);
+    return () => window.clearTimeout(later);
+  }, [doc.body]);
 
   useEffect(
     () => () => {
@@ -195,6 +223,7 @@ function Editor({ initial, onClose }: { initial: Doc; onClose: () => void }) {
           edits += 1;
         }
         caret.current = [at, at];
+        spoken.current = body;
         persist({ ...current, body, title: payload.title ?? current.title });
         const notes = [
           payload.title && `Title set to “${payload.title}”`,
@@ -285,25 +314,21 @@ function Editor({ initial, onClose }: { initial: Doc; onClose: () => void }) {
         </span>
       </div>
 
-      <div className="editor-lang" role="radiogroup" aria-label="Write it in">
-        <span>Write it in</span>
-        {WRITE_IN.map((option) => (
-          <button
-            key={option.code}
-            role="radio"
-            aria-checked={doc.writeIn === option.code}
-            lang={option.code === 'spoken' || option.code === 'en' ? undefined : option.code}
-            onClick={() => persist({ ...doc, writeIn: option.code })}
-          >
-            {option.label}
-          </button>
-        ))}
+      <div className="editor-lang">
+        <span aria-hidden>Write it in</span>
+        <Choice
+          label="Write it in"
+          value={doc.writeIn}
+          options={WRITE_IN.map((o) => ({ ...o, lang: o.code === 'spoken' || o.code === 'en' ? undefined : o.code }))}
+          onChange={(writeIn) => persist({ ...doc, writeIn })}
+        />
       </div>
 
       <input
         className="editor-title"
         value={doc.title}
         placeholder={kind.untitled}
+        aria-label="Title"
         onChange={(e) => persist({ ...doc, title: e.target.value })}
       />
       <textarea
@@ -311,6 +336,7 @@ function Editor({ initial, onClose }: { initial: Doc; onClose: () => void }) {
         className="editor-body"
         value={doc.body}
         placeholder="Press Talk and start speaking, or type here."
+        aria-label="Your writing"
         onChange={(e) => persist({ ...doc, body: e.target.value })}
         onSelect={remember}
         onKeyUp={remember}
@@ -322,7 +348,7 @@ function Editor({ initial, onClose }: { initial: Doc; onClose: () => void }) {
         <button className={`talk ${status}`} onClick={() => void talk()} disabled={status === 'writing'}>
           {status === 'listening' ? 'Stop' : status === 'writing' ? 'Writing…' : 'Talk'}
         </button>
-        <p>
+        <p role="status">
           {status === 'listening' ? (
             'Listening. Say the title, ask for a change, or just keep talking. Press Stop when you finish.'
           ) : busy ? (
@@ -337,6 +363,13 @@ function Editor({ initial, onClose }: { initial: Doc; onClose: () => void }) {
         </p>
         <span className="talk-count">{words(doc.body)} words</span>
       </div>
+      <LearnOffer
+        found={learned}
+        onDone={(word) => {
+          refused.current.add(word);
+          setLearned((all) => all.filter((l) => l.word !== word));
+        }}
+      />
       {error && <p className="field-error">{error}</p>}
     </div>
   );
