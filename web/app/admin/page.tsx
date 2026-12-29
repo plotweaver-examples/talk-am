@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { Dashboard } from '@/components/admin/dashboard';
 import { adminCookie, isAdmin } from '@/lib/server/analytics';
 import './admin.css';
+import { PlotWeaverLockup } from '@/components/plotweaver-brand';
 
 export const metadata: Metadata = {
   title: 'Talk Am admin',
@@ -18,8 +19,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   return (
     <main className="ad-login">
       <form method="post" action="/api/admin/login" data-no-track>
-        <p className="ad-mark">
-          Talk <span>Am</span> admin
+        <p className="ad-title">
+          <PlotWeaverLockup name="Talk Am" />
+          <span className="ad-title-sep">admin</span>
         </p>
         <label>
           <span>Password</span>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { PlotWeaverLockup } from '@/components/plotweaver-brand';
 
 type Count = { key: string; count: number };
 
@@ -325,8 +326,9 @@ export function Dashboard() {
     <main className="ad">
       <header className="ad-head">
         <div>
-          <p className="ad-mark">
-            Talk <span>Am</span> admin
+          <p className="ad-title">
+            <PlotWeaverLockup name="Talk Am" />
+            <span className="ad-title-sep">admin</span>
           </p>
           <p className="ad-sub">
             {data ? `${data.live.length} on the site now · updates every 20 seconds` : 'Loading…'}
