@@ -151,9 +151,6 @@ export default function Page() {
       </header>
 
       <section className="hero" data-section="hero">
-        <p className="badge">
-          <span>New</span> Speech AI by PlotWeaver
-        </p>
         <h1>
           Talk{' '}
           <span className="h-keys" aria-label="Fn">
@@ -165,7 +162,7 @@ export default function Page() {
         </h1>
         <p className="hero-sub">
           Speak in your language and get it written properly. English, Pidgin, <span lang="yo">Yorùbá</span>, Hausa
-          and Igbo, even mixed in one sentence, with every tone mark right.
+          and Igbo, even mixed in one sentence, with tone marks.
         </p>
         <div className="hero-cta">
           <a className="button" href={MAC_DMG}>
