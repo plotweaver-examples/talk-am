@@ -8,7 +8,7 @@ Voice typing for Mac and Windows that understands the way Nigerians actually tal
 
 Most dictation tools pick one language for each recording, so a sentence that switches from Pidgin to English to Yorùbá loses words or comes out wrong. Talk Am sends your voice to [PlotWeaver](https://plotweaver.app), whose speech recognition is built for English, Nigerian Pidgin, Yorùbá, Hausa and Igbo and reports every language it heard. A language model of your choice then writes the message you meant: no "ehm", no false starts, and when you correct yourself ("Tuesday, no, Wednesday") only the correction stays.
 
-Try it at [talk-am.sholajegede.com](https://talk-am.sholajegede.com). It is free and open source. You bring your own keys, so there is no account, no subscription and no Talk Am server between you and the providers.
+Try it at [plotweaver-talk-am.vercel.app](https://plotweaver-talk-am.vercel.app). It is free and open source. You bring your own keys, so there is no account, no subscription and no Talk Am server between you and the providers.
 
 ## What it does
 

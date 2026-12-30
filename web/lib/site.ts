@@ -1,6 +1,6 @@
 /** One place for the facts the page, previews and crawler files repeat. */
 export const SITE = {
-  url: process.env.NEXT_PUBLIC_SITE_URL ?? 'https://talk-am.sholajegede.com',
+  url: process.env.NEXT_PUBLIC_SITE_URL ?? 'https://plotweaver-talk-am.vercel.app',
   name: 'Talk Am',
   title: 'Talk Am: voice typing that understands Pidgin, Yorùbá, Hausa and Igbo',
   description:
