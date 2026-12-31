@@ -92,7 +92,7 @@ export function Dictionary() {
             <span>
               How does <span lang="yo">{open.word}</span> sound?
             </span>
-            <input autoFocus lang="yo" value={open.sounds} onChange={(e) => setOpen({ ...open, sounds: e.target.value })} placeholder="olu wa ni shola" />
+            <input autoFocus lang="yo" value={open.sounds} onChange={(e) => setOpen({ ...open, sounds: e.target.value })} placeholder="ada eze" />
           </label>
           <p className="row-detail">
             Write what Talk Am types when it gets the word wrong. It will put your spelling there instead, every time.

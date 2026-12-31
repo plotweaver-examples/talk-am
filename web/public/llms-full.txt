@@ -1,6 +1,6 @@
 # Talk Am: full description
 
-Talk Am (https://talk-am.sholajegede.com) is voice typing for Mac, Windows and Chrome that understands the way Nigerians actually talk, for messages, journals, books and lesson notes. You hold one key in any app, say something like "abeg send the invoice before four, ẹ jọ̀ọ́ tell Mama say I go call am tonight", let go, and clean text appears where your cursor is. It is free and open source under the MIT license. It was built by Shola Jegede (https://sholajegede.com) on PlotWeaver (https://plotweaver.app).
+Talk Am (https://plotweaver-talk-am.vercel.app) is voice typing for Mac, Windows and Chrome that understands the way Nigerians actually talk, for messages, journals, books and lesson notes. You hold one key in any app, say something like "abeg send the invoice before four, ẹ jọ̀ọ́ tell Mama say I go call am tonight", let go, and clean text appears where your cursor is. It is free and open source under the MIT license. It was built by PlotWeaver (https://plotweaver.app).
 
 ## Why it exists
 

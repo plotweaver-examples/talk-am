@@ -40,7 +40,6 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    creator: '@wani_shola',
     title: 'Talk Am: talk the way you talk',
     description: SITE.description,
   },

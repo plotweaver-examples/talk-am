@@ -115,7 +115,7 @@ const STRUCTURED = [
     license: 'https://opensource.org/licenses/MIT',
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     featureList: FEATURES.map((f) => `${f.title}: ${f.body}`),
-    author: { '@type': 'Person', ...SITE.author },
+    author: { '@type': 'Organization', ...SITE.author },
     codeRepository: GITHUB,
   },
   {

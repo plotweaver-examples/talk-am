@@ -7,8 +7,8 @@ export const SITE = {
     'Speak in your language and get it written properly. Free voice typing for messages, journals, stories and lesson notes in English, Pidgin, Yorùbá, Hausa and Igbo, even mixed in one sentence.',
   repo: 'https://github.com/plotweaver-examples/talk-am',
   author: {
-    name: 'Shola Jegede',
-    url: 'https://sholajegede.com',
-    sameAs: ['https://github.com/sholajegede', 'https://x.com/wani_shola', 'https://www.linkedin.com/in/sholajegede'],
+    name: 'PlotWeaver',
+    url: 'https://plotweaver.app',
+    sameAs: ['https://github.com/PlotweaverAI'],
   },
 } as const;
