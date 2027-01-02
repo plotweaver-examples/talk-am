@@ -6,7 +6,7 @@ Voice typing for Mac and Windows that understands the way Nigerians actually tal
 
 ![Talk Am: the home screen, the Write space, history and voice notes](docs/screens.png)
 
-Most dictation tools pick one language for each recording, so a sentence that switches from Pidgin to English to Yorùbá loses words or comes out wrong. Talk Am sends your voice to [PlotWeaver](https://plotweaver.app), whose speech recognition is built for English, Nigerian Pidgin, Yorùbá, Hausa and Igbo and reports every language it heard. A language model of your choice then writes the message you meant: no "ehm", no false starts, and when you correct yourself ("Tuesday, no, Wednesday") only the correction stays.
+Most dictation tools pick one language for each recording, so a sentence that switches from Pidgin to English to Yorùbá loses words or comes out wrong. Talk Am sends your voice to [PlotWeaver](https://go.plotweaver.app/l/talk-am-github), whose speech recognition is built for English, Nigerian Pidgin, Yorùbá, Hausa and Igbo and reports every language it heard. A language model of your choice then writes the message you meant: no "ehm", no false starts, and when you correct yourself ("Tuesday, no, Wednesday") only the correction stays.
 
 Try it at [plotweaver-talk-am.vercel.app](https://plotweaver-talk-am.vercel.app). It is free and open source. You bring your own keys, so there is no account, no subscription and no Talk Am server between you and the providers.
 
@@ -35,7 +35,7 @@ Try it at [plotweaver-talk-am.vercel.app](https://plotweaver-talk-am.vercel.app)
 
 | You need | What it does | Where keys go |
 | --- | --- | --- |
-| A [PlotWeaver](https://plotweaver.app) key | Hears you and translates | macOS Keychain or Windows Credential Manager |
+| A [PlotWeaver](https://go.plotweaver.app/l/talk-am-github) key | Hears you and translates | macOS Keychain or Windows Credential Manager |
 | A model, optional | Cleans up what you said and runs command mode | Same place |
 
 For the model, use Anthropic, OpenAI, OpenRouter, Google Gemini, Groq, any OpenAI-compatible server, or a model running on your own computer with Ollama. Pick **No model** to type what PlotWeaver heard, with its punctuation and numbers, and still translate. A small, fast model works best, because you wait on every dictation. With Anthropic, Talk Am uses `claude-haiku-5-5` unless you choose another.
